@@ -2,6 +2,15 @@
 # help: Build the harness images and put the harness launcher on your PATH.
 set -eu
 
+if ! command -v docker >/dev/null 2>&1; then
+  echo 'harness needs the docker CLI. With Colima on a Mac: brew install docker, then colima start --runtime docker' >&2
+  exit 1
+fi
+if ! docker info >/dev/null 2>&1; then
+  echo 'docker reaches no container runtime. Start one: colima start --runtime docker' >&2
+  exit 1
+fi
+
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 home=${HARNESS_HOME:-$HOME/.harness}
 bin=${HARNESS_BIN:-$HOME/.local/bin}

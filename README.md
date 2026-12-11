@@ -36,6 +36,13 @@ migrates older session files forward. A turn in progress is cut off, so refresh 
 
 ## Setup
 
+The host needs Node 26, git, omp, and the docker CLI talking to a running container runtime. With Colima:
+
+```sh
+brew install colima docker
+colima start --runtime docker
+```
+
 ```sh
 ./do harness-setup                      # builds harness-worker and harness-proxy, links harness into ~/.local/bin
 omp auth-broker serve &

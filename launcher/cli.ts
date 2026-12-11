@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Plugin, type Tools } from './harness.ts';
-import { docker } from './runtime.ts';
+import { docker, dockerProblem } from './runtime.ts';
 import { run, text } from './shell.ts';
 
 const usage = `usage: harness <command> [<repo>/<change>] [options]
@@ -74,7 +74,11 @@ const h = harness({
   say: (line) => console.log(line),
 });
 
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify'];
+const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
+
 try {
+  if (problem) throw new Error(problem);
   switch (command) {
     case 'start':
       h.start(id, { from: values.from, base: values.base });
