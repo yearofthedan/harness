@@ -2,11 +2,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
-import { proxy, type Runtime } from './runtime.ts';
+import { pnpmStore, proxy, type Runtime } from './runtime.ts';
 import { type Run, text } from './shell.ts';
+
+export type Tools = { omp: string; bun: string; ponytail: string };
 
 export type Setup = {
   run: Run;
+  tools: () => Tools;
+  ponytail: (ref: string) => Buffer;
   runtime: Runtime;
   home: string;
   models: string[];
@@ -22,6 +26,7 @@ type RunRecord = {
   change: string;
   base: string;
   image: string;
+  tools: Tools;
   state: 'running' | 'finished' | 'published';
   bundleSha256?: string;
 };
@@ -78,6 +83,8 @@ export const harness = (setup: Setup) => {
       if (existsSync(dir)) throw new Error(`${id} already exists`);
       const source = fetchMirror(repo, options.from);
       const base = git(['-C', source, 'rev-parse', '--verify', `${options.base ?? 'main'}^{commit}`]);
+      const tools = setup.tools();
+      const toolsVolume = `harness-tools-omp-${tools.omp}-bun-${tools.bun}`;
       const checkout = scratch('start');
       const container = worker(repo, change);
       let admitted = false;
@@ -88,13 +95,11 @@ export const harness = (setup: Setup) => {
         const token = admit(clients, container, setup.models);
         admitted = true;
         runtime.ensureProxy(setup.proxyImage, setup.gatewayHost);
-        runtime.startWorker(container, id, setup.workerImage, {
-          HTTP_PROXY: `http://${proxy}:8888`,
-          HTTPS_PROXY: `http://${proxy}:8888`,
-          NO_PROXY: proxy,
-        });
+        runtime.ensureVolume(toolsVolume, setup.workerImage, '/opt/tools', ['harness-tools', tools.bun, tools.omp]);
+        runtime.startWorker(container, id, setup.workerImage, [`${toolsVolume}:/opt/tools:ro`, pnpmStore]);
         runtime.exec(container, ['tar', '-x', '-C', '/work'], run('tar', ['-c', '-C', checkout, '.']));
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
+        runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/ponytail" && tar -x -C "$HOME/ponytail"'], setup.ponytail(tools.ponytail));
         runtime.exec(container, ['harness-session']);
       } catch (error) {
         if (admitted) revoke(clients, container);
@@ -104,9 +109,9 @@ export const harness = (setup: Setup) => {
         rmSync(checkout, { recursive: true, force: true });
       }
       mkdirSync(dir, { recursive: true });
-      const record: RunRecord = { repo, change, base, image: runtime.imageId(setup.workerImage), state: 'running' };
+      const record: RunRecord = { repo, change, base, image: runtime.imageId(setup.workerImage), tools, state: 'running' };
       writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
-      say(`worker ${id} at ${base.slice(0, 7)}`);
+      say(`worker ${id} at ${base.slice(0, 7)}, omp ${tools.omp}, ponytail ${tools.ponytail.slice(0, 7)}`);
     },
 
     attach(id: string) {
@@ -171,7 +176,7 @@ export const harness = (setup: Setup) => {
         }
         const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
         git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
-        runtime.startRunner(runner, setup.workerImage);
+        runtime.startRunner(runner, setup.workerImage, [pnpmStore]);
         runtime.exec(runner, ['tar', '-x', '-C', '/work'], run('tar', ['-c', '-C', checkout, '.']));
         const passed = runtime.passes(runner, ['harness-verify']);
         const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };

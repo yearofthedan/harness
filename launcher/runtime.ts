@@ -2,14 +2,16 @@ import { type Run, text } from './shell.ts';
 
 export const network = 'harness';
 export const proxy = 'harness-proxy';
+export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
 const label = 'harness.change';
 
 export type Container = { change: string; state: string };
 
 export type Runtime = {
   ensureProxy(image: string, gatewayHost: string): void;
-  startWorker(container: string, change: string, image: string, env: Record<string, string>): void;
-  startRunner(container: string, image: string): void;
+  ensureVolume(volume: string, image: string, path: string, argv: string[]): void;
+  startWorker(container: string, change: string, image: string, mounts: string[]): void;
+  startRunner(container: string, image: string, mounts: string[]): void;
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
   passes(container: string, argv: string[]): boolean;
   attach(container: string): void;
@@ -18,7 +20,7 @@ export type Runtime = {
   imageId(image: string): string;
 };
 
-const exists = (run: Run, kind: 'network' | 'container', name: string): boolean => {
+const exists = (run: Run, kind: 'network' | 'container' | 'volume', name: string): boolean => {
   try {
     run('docker', [kind, 'inspect', name], { quiet: true });
     return true;
@@ -36,15 +38,24 @@ export const docker = (run: Run): Runtime => ({
     run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', '-e', `GATEWAY_HOST=${gatewayHost}`, image]);
     run('docker', ['network', 'connect', network, proxy]);
   },
-  startWorker(container, change, image, env) {
-    const vars = Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
+  ensureVolume(volume, image, path, argv) {
+    if (exists(run, 'volume', volume)) return;
+    run('docker', ['volume', 'create', volume]);
+    try {
+      run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${volume}:${path}`, image, ...argv]);
+    } catch (error) {
+      run('docker', ['volume', 'rm', volume], { quiet: true });
+      throw error;
+    }
+  },
+  startWorker(container, change, image, mounts) {
     run('docker', ['volume', 'create', container]);
     run('docker', ['run', '-d', '--name', container, '--label', `${label}=${change}`, '--network', network,
-      '-v', `${container}:/work`, ...confined, ...vars, image, 'sleep', 'infinity']);
+      '-v', `${container}:/work`, ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
   },
-  startRunner(container, image) {
-    run('docker', ['run', '-d', '--name', container, '--network', network, ...confined,
-      '-e', `HTTP_PROXY=http://${proxy}:8888`, '-e', `HTTPS_PROXY=http://${proxy}:8888`, image, 'sleep', 'infinity']);
+  startRunner(container, image, mounts) {
+    run('docker', ['run', '-d', '--name', container, '--network', network,
+      ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
   },
   exec(container, argv, input) {
     return run('docker', ['exec', ...(input === undefined ? [] : ['-i']), container, ...argv], { input });

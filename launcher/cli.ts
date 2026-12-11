@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { harness } from './harness.ts';
+import { harness, type Tools } from './harness.ts';
 import { docker } from './runtime.ts';
-import { run } from './shell.ts';
+import { run, text } from './shell.ts';
 
 const usage = `usage: harness <command> [<repo>/<change>] [options]
 
@@ -33,10 +33,29 @@ const { positionals, values } = parseArgs({
 });
 const [command, id = ''] = positionals;
 
+const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
+const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
+const ponytail = join(home, 'tools', 'ponytail.git');
+const npmVersion = (pkg: string, version: string) =>
+  version === 'latest' ? text(run('npm', ['view', `${pkg}@latest`, 'version'])) : version;
+
+const tools = (): Tools => {
+  if (existsSync(ponytail)) run('git', ['-C', ponytail, 'fetch', '--quiet', '--prune', 'origin']);
+  else run('git', ['clone', '--quiet', '--mirror', 'https://github.com/DietrichGebert/ponytail', ponytail]);
+  const ref = wanted.ponytail === 'latest' ? 'HEAD' : wanted.ponytail;
+  return {
+    omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp),
+    bun: npmVersion('bun', wanted.bun),
+    ponytail: text(run('git', ['-C', ponytail, 'rev-parse', '--verify', `${ref}^{commit}`])),
+  };
+};
+
 const h = harness({
   run,
+  tools,
+  ponytail: (ref) => run('git', ['-C', ponytail, 'archive', '--format=tar', ref]),
   runtime: docker(run),
-  home: process.env.HARNESS_HOME ?? join(homedir(), '.harness'),
+  home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
   gatewayHost: process.env.HARNESS_GATEWAY_HOST ?? 'host.lima.internal',
   workerImage: 'harness-worker',

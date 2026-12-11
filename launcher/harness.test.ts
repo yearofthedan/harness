@@ -33,7 +33,7 @@ const origin = (root: string): string => {
   return bare;
 };
 
-const localRuntime = (root: string): Runtime & { containers: Map<string, string> } => {
+const localRuntime = (root: string): Runtime & { containers: Map<string, string>; volumes: string[] } => {
   const containers = new Map<string, string>();
   const inside = (container: string, argv: string[], input?: Buffer | string) => {
     const dir = containers.get(container);
@@ -55,7 +55,11 @@ const localRuntime = (root: string): Runtime & { containers: Map<string, string>
   };
   return {
     containers,
+    volumes: [] as string[],
     ensureProxy() {},
+    ensureVolume(volume) {
+      this.volumes.push(volume);
+    },
     startWorker: create,
     startRunner: create,
     exec: inside,
@@ -86,8 +90,13 @@ const machine = (answers: boolean[] = []) => {
   const runtime = localRuntime(root);
   const said: string[] = [];
   const home = join(root, 'home');
+  const plugin = join(root, 'ponytail');
+  mkdirSync(plugin);
+  writeFileSync(join(plugin, 'marketplace.json'), '{}');
   const h = harness({
     run,
+    tools: () => ({ omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def' }),
+    ponytail: () => run('tar', ['-c', '-C', plugin, '.']),
     runtime,
     home,
     models: ['anthropic/*'],
@@ -134,6 +143,21 @@ describe('start', () => {
     const token = /apiKey: (\S+)/.exec(models)?.[1] ?? '';
     assert.notEqual(token, '');
     assert.ok(!readFileSync(clients, 'utf8').includes(token));
+  });
+
+  it('installs omp and Bun into a cache volume named by their versions, and records the tools it used', () => {
+    const { h, remote, runtime, home } = machine();
+    h.start('repo/a', { from: remote });
+    h.start('repo/b');
+    assert.deepEqual(runtime.volumes, ['harness-tools-omp-19.5.0-bun-1.4.5', 'harness-tools-omp-19.5.0-bun-1.4.5']);
+    const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
+    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def' });
+  });
+
+  it('puts the configured Ponytail into the worker', () => {
+    const { h, remote, runtime } = machine();
+    h.start('repo/a', { from: remote });
+    assert.ok(existsSync(join(runtime.containers.get('harness-repo-a') ?? '', 'home/ponytail/marketplace.json')));
   });
 
   it('needs --from the first time it meets a repo', () => {
