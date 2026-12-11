@@ -6,7 +6,7 @@ import { harness } from './harness.ts';
 import { docker } from './runtime.ts';
 import { run } from './shell.ts';
 
-const usage = `usage: h <command> [<repo>/<change>] [options]
+const usage = `usage: harness <command> [<repo>/<change>] [options]
 
   start <repo>/<change> [--from <git url>] [--base <rev>] [--detach]
   attach <repo>/<change>

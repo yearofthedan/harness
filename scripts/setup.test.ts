@@ -24,6 +24,6 @@ describe('harness-setup', () => {
     assert.match(calls[0] ?? '', /-t harness-worker/);
     assert.match(calls[1] ?? '', /-t harness-proxy/);
     assert.equal(readFileSync(join(dir, 'home/gateway/clients.json'), 'utf8'), '{}\n');
-    assert.match(readlinkSync(join(dir, 'bin/h')), /harness\/launcher\/h$/);
+    assert.match(readlinkSync(join(dir, 'bin/harness')), /harness\/launcher\/harness$/);
   });
 });

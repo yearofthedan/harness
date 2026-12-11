@@ -13,7 +13,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888, relay to the gateway on 4000 |
 | `omp auth-broker` | Host | Provider accounts, OAuth refresh |
 | `omp auth-gateway` | Host | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json` |
-| `h` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
+| `harness` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
 
 The worker image pins omp, Bun, Ponytail and this repo's dev-skills ([`image/worker/Containerfile`](image/worker/Containerfile)).
 omp starts with [`image/worker/omp/config.yml`](image/worker/omp/config.yml) as a `--config` overlay, which outranks
@@ -22,7 +22,7 @@ a checkout's `.omp/config.yml`. Worker tokens may call the models in [`gateway/m
 ## Setup
 
 ```sh
-./do harness-setup                      # builds harness-worker and harness-proxy, links h into ~/.local/bin
+./do harness-setup                      # builds harness-worker and harness-proxy, links harness into ~/.local/bin
 omp auth-broker serve &
 OMP_AUTH_BROKER_URL=http://127.0.0.1:8765 \
   omp auth-gateway serve --bind 127.0.0.1:4000 --clients ~/.harness/gateway/clients.json &
@@ -34,12 +34,12 @@ another runtime, such as `host.docker.internal`.
 ## A change, start to finish
 
 ```sh
-h start warp/fix-export-surface --from https://github.com/yearofthedan/warp.git   # --from only the first time
-h list
-h attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
-h finish warp/fix-export-surface        # refuses uncommitted work; exports, then asks before retiring
-h verify warp/fix-export-surface        # fresh runner: rebase onto current main, then ./do check
-h publish warp/fix-export-surface       # pushes the verified commit to main; --branch pushes to a branch instead
+harness start warp/fix-export-surface --from https://github.com/yearofthedan/warp.git   # --from only the first time
+harness list
+harness attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
+harness finish warp/fix-export-surface        # refuses uncommitted work; exports, then asks before retiring
+harness verify warp/fix-export-surface        # fresh runner: rebase onto current main, then ./do check
+harness publish warp/fix-export-surface       # pushes the verified commit to main; --branch pushes to a branch instead
 ```
 
 `finish` writes `change.bundle`, `change.patch` and the agent's lessons and sessions to

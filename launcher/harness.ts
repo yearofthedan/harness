@@ -52,7 +52,7 @@ export const harness = (setup: Setup) => {
   const load = (id: string) => {
     const { repo, change } = parse(id);
     const file = join(runDir(repo, change), 'run.json');
-    if (!existsSync(file)) throw new Error(`no change called ${id}; h list shows them`);
+    if (!existsSync(file)) throw new Error(`no change called ${id}; harness list shows them`);
     const record: RunRecord = JSON.parse(readFileSync(file, 'utf8'));
     const save = (next: RunRecord) => writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
     return { record, save, dir: runDir(repo, change), container: worker(repo, change), mirror: mirror(repo) };
@@ -155,7 +155,7 @@ export const harness = (setup: Setup) => {
 
     verify(id: string): boolean {
       const { record, dir, mirror } = load(id);
-      if (record.state === 'running') throw new Error(`${id} is still running; h finish exports it first`);
+      if (record.state === 'running') throw new Error(`${id} is still running; harness finish exports it first`);
       fetchMirror(record.repo);
       const main = git(['-C', mirror, 'rev-parse', 'main']);
       const checkout = scratch('verify');
@@ -191,7 +191,7 @@ export const harness = (setup: Setup) => {
       const file = join(dir, `verify-${main}.json`);
       const verification: Verification | undefined = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
       if (!verification?.passed) {
-        throw new Error(`${id} has no passing verification on main ${main.slice(0, 7)}; run h verify ${id}`);
+        throw new Error(`${id} has no passing verification on main ${main.slice(0, 7)}; run harness verify ${id}`);
       }
       const ref = `refs/harness/${record.change}`;
       git(['-C', mirror, 'fetch', '--quiet', join(dir, `candidate-${main}.bundle`), `+candidate:${ref}`]);
