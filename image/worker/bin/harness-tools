@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 dir="/opt/tools/omp-$2-bun-$1"
-[ -d "$dir" ] && exit 0
-rm -rf "$dir.partial"
-npm install --global --prefix "$dir.partial" "bun@$1" "@oh-my-pi/pi-coding-agent@$2"
+[ -d "$dir" ] && "$dir/bin/bun" --version >/dev/null 2>&1 && exit 0
+rm -rf "$dir" "$dir.partial"
+npm install --global --prefix "$dir.partial" --allow-scripts=bun --no-fund --no-audit --no-update-notifier --loglevel=error \
+  "bun@$1" "@oh-my-pi/pi-coding-agent@$2"
 mv "$dir.partial" "$dir"

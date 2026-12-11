@@ -13,6 +13,7 @@ RUN mkdir /work /opt/tools /pnpm-store && chown node:node /work /opt/tools /pnpm
 ENV HTTP_PROXY=http://harness-proxy:8888 \
   HTTPS_PROXY=http://harness-proxy:8888 \
   NO_PROXY=harness-proxy \
-  npm_config_store_dir=/pnpm-store
+  NODE_USE_ENV_PROXY=1 \
+  pnpm_config_store_dir=/pnpm-store
 USER node
 WORKDIR /work

@@ -92,6 +92,7 @@ export const harness = (setup: Setup) => {
     runtime.exec(container, ['harness-session', session, toolsDir(tools)]);
   };
 
+  const pack = (dir: string) => run('tar', ['-c', '--no-xattrs', '-C', dir, '.']);
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
 
@@ -115,7 +116,7 @@ export const harness = (setup: Setup) => {
         admitted = true;
         runtime.ensureProxy(setup.proxyImage, setup.gatewayHost);
         runtime.startWorker(container, id, setup.workerImage, [`${toolsVolume}:/opt/tools:ro`, pnpmStore]);
-        runtime.exec(container, ['tar', '-x', '-C', '/work'], run('tar', ['-c', '-C', checkout, '.']));
+        runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
         deliver(container, tools, session);
       } catch (error) {
@@ -205,7 +206,7 @@ export const harness = (setup: Setup) => {
         const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
         git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
         runtime.startRunner(runner, setup.workerImage, [pnpmStore]);
-        runtime.exec(runner, ['tar', '-x', '-C', '/work'], run('tar', ['-c', '-C', checkout, '.']));
+        runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         const passed = runtime.passes(runner, ['harness-verify']);
         const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };
         writeFileSync(join(dir, `verify-${main}.json`), `${JSON.stringify(verification, null, 2)}\n`);

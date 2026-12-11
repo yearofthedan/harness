@@ -34,6 +34,7 @@ const { positionals, values } = parseArgs({
 });
 const [command, id = ''] = positionals;
 
+process.env.COPYFILE_DISABLE = '1';
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
 const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
 const sources: Record<Plugin, { url: string; paths: string[] }> = {
