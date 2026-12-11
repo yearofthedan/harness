@@ -36,7 +36,7 @@ another runtime, such as `host.docker.internal`.
 ```sh
 h start warp/fix-export-surface --from https://github.com/yearofthedan/warp.git   # --from only the first time
 h list
-h attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d
+h attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
 h finish warp/fix-export-surface        # refuses uncommitted work; exports, then asks before retiring
 h verify warp/fix-export-surface        # fresh runner: rebase onto current main, then ./do check
 h publish warp/fix-export-surface       # pushes the verified commit to main; --branch pushes to a branch instead

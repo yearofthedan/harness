@@ -16,6 +16,7 @@ COPY .claude-plugin /opt/harness/snippets/.claude-plugin
 COPY plugins /opt/harness/snippets/plugins
 COPY harness/image/worker/omp /opt/harness/omp
 COPY harness/image/worker/bin /usr/local/bin
+COPY harness/image/worker/tmux.conf /etc/tmux.conf
 
 RUN mkdir /work && chown node:node /work
 USER node

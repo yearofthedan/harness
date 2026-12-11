@@ -58,7 +58,7 @@ export const docker = (run: Run): Runtime => ({
     }
   },
   attach(container) {
-    run('docker', ['exec', '-it', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
+    run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
   },
   remove(container) {
     run('docker', ['rm', '-f', container], { quiet: true });
