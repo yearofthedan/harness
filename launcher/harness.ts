@@ -5,12 +5,13 @@ import { admit, revoke, sha256 } from './clients.ts';
 import { pnpmStore, proxy, type Runtime } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
-export type Tools = { omp: string; bun: string; ponytail: string };
+export type Tools = { omp: string; bun: string; ponytail: string; devSkills: string };
+export type Plugin = 'ponytail' | 'snippets';
 
 export type Setup = {
   run: Run;
   tools: () => Tools;
-  ponytail: (ref: string) => Buffer;
+  archive: (plugin: Plugin, ref: string) => Buffer;
   runtime: Runtime;
   home: string;
   models: string[];
@@ -99,7 +100,10 @@ export const harness = (setup: Setup) => {
         runtime.startWorker(container, id, setup.workerImage, [`${toolsVolume}:/opt/tools:ro`, pnpmStore]);
         runtime.exec(container, ['tar', '-x', '-C', '/work'], run('tar', ['-c', '-C', checkout, '.']));
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
-        runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/ponytail" && tar -x -C "$HOME/ponytail"'], setup.ponytail(tools.ponytail));
+        const unpack = (plugin: Plugin, ref: string) =>
+          runtime.exec(container, ['sh', '-c', `mkdir -p "$HOME/${plugin}" && tar -x -C "$HOME/${plugin}"`], setup.archive(plugin, ref));
+        unpack('ponytail', tools.ponytail);
+        unpack('snippets', tools.devSkills);
         runtime.exec(container, ['harness-session']);
       } catch (error) {
         if (admitted) revoke(clients, container);
@@ -111,7 +115,7 @@ export const harness = (setup: Setup) => {
       mkdirSync(dir, { recursive: true });
       const record: RunRecord = { repo, change, base, image: runtime.imageId(setup.workerImage), tools, state: 'running' };
       writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
-      say(`worker ${id} at ${base.slice(0, 7)}, omp ${tools.omp}, ponytail ${tools.ponytail.slice(0, 7)}`);
+      say(`worker ${id} at ${base.slice(0, 7)}, omp ${tools.omp}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`);
     },
 
     attach(id: string) {

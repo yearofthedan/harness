@@ -95,8 +95,8 @@ const machine = (answers: boolean[] = []) => {
   writeFileSync(join(plugin, 'marketplace.json'), '{}');
   const h = harness({
     run,
-    tools: () => ({ omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def' }),
-    ponytail: () => run('tar', ['-c', '-C', plugin, '.']),
+    tools: () => ({ omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', devSkills: 'fed4321cba' }),
+    archive: () => run('tar', ['-c', '-C', plugin, '.']),
     runtime,
     home,
     models: ['anthropic/*'],
@@ -151,13 +151,15 @@ describe('start', () => {
     h.start('repo/b');
     assert.deepEqual(runtime.volumes, ['harness-tools-omp-19.5.0-bun-1.4.5', 'harness-tools-omp-19.5.0-bun-1.4.5']);
     const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
-    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def' });
+    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', devSkills: 'fed4321cba' });
   });
 
-  it('puts the configured Ponytail into the worker', () => {
+  it('puts the configured Ponytail and dev-skills into the worker', () => {
     const { h, remote, runtime } = machine();
     h.start('repo/a', { from: remote });
-    assert.ok(existsSync(join(runtime.containers.get('harness-repo-a') ?? '', 'home/ponytail/marketplace.json')));
+    const home = join(runtime.containers.get('harness-repo-a') ?? '', 'home');
+    assert.ok(existsSync(join(home, 'ponytail/marketplace.json')));
+    assert.ok(existsSync(join(home, 'snippets/marketplace.json')));
   });
 
   it('needs --from the first time it meets a repo', () => {

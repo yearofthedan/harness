@@ -15,9 +15,8 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | `omp auth-gateway` | Host | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json` |
 | `harness` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
 
-The worker image holds what changes with this repo: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf),
-this repo's dev-skills as a local `snippets` marketplace, and the proxy settings
-([`image/worker/Containerfile`](image/worker/Containerfile)). omp starts with
+The worker image holds the toolchain: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf), and the
+proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp starts with
 [`image/worker/omp/config.yml`](image/worker/omp/config.yml) as a `--config` overlay, which outranks a checkout's
 `.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json).
 
@@ -25,10 +24,11 @@ What moves faster arrives when a worker starts:
 
 - omp and Bun, at the versions [`tools.json`](tools.json) names (`latest`, or a pinned version), installed once per
   version pair into the `harness-tools-omp-<omp>-bun-<bun>` volume and mounted read-only;
-- Ponytail at the ref `tools.json` names, from a mirror under `~/.harness/tools/`;
+- Ponytail and dev-skills at the refs `tools.json` names (`latest` is the default branch), from mirrors under
+  `~/.harness/tools/`; each is registered as a local marketplace, so dev-skills installs as `dev-skills@snippets`;
 - the repo's dependencies, from its lockfile, through the shared `harness-pnpm-store` volume.
 
-`run.json` records the omp, Bun and Ponytail versions each worker used.
+`run.json` records the omp, Bun, Ponytail and dev-skills versions each worker used.
 
 ## Setup
 

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { harness, type Tools } from './harness.ts';
+import { harness, type Plugin, type Tools } from './harness.ts';
 import { docker } from './runtime.ts';
 import { run, text } from './shell.ts';
 
@@ -35,25 +35,33 @@ const [command, id = ''] = positionals;
 
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
 const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
-const ponytail = join(home, 'tools', 'ponytail.git');
+const sources: Record<Plugin, { url: string; paths: string[] }> = {
+  ponytail: { url: 'https://github.com/DietrichGebert/ponytail', paths: [] },
+  snippets: { url: 'https://github.com/yearofthedan/snippets', paths: ['.claude-plugin', 'plugins'] },
+};
+const mirror = (plugin: Plugin) => join(home, 'tools', `${plugin}.git`);
 const npmVersion = (pkg: string, version: string) =>
   version === 'latest' ? text(run('npm', ['view', `${pkg}@latest`, 'version'])) : version;
 
-const tools = (): Tools => {
-  if (existsSync(ponytail)) run('git', ['-C', ponytail, 'fetch', '--quiet', '--prune', 'origin']);
-  else run('git', ['clone', '--quiet', '--mirror', 'https://github.com/DietrichGebert/ponytail', ponytail]);
-  const ref = wanted.ponytail === 'latest' ? 'HEAD' : wanted.ponytail;
-  return {
-    omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp),
-    bun: npmVersion('bun', wanted.bun),
-    ponytail: text(run('git', ['-C', ponytail, 'rev-parse', '--verify', `${ref}^{commit}`])),
-  };
+const commit = (plugin: Plugin, version: string): string => {
+  const path = mirror(plugin);
+  if (existsSync(path)) run('git', ['-C', path, 'fetch', '--quiet', '--prune', 'origin']);
+  else run('git', ['clone', '--quiet', '--mirror', sources[plugin].url, path]);
+  const ref = version === 'latest' ? 'HEAD' : version;
+  return text(run('git', ['-C', path, 'rev-parse', '--verify', `${ref}^{commit}`]));
 };
+
+const tools = (): Tools => ({
+  omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp),
+  bun: npmVersion('bun', wanted.bun),
+  ponytail: commit('ponytail', wanted.ponytail),
+  devSkills: commit('snippets', wanted.devSkills),
+});
 
 const h = harness({
   run,
   tools,
-  ponytail: (ref) => run('git', ['-C', ponytail, 'archive', '--format=tar', ref]),
+  archive: (plugin, ref) => run('git', ['-C', mirror(plugin), 'archive', '--format=tar', ref, ...sources[plugin].paths]),
   runtime: docker(run),
   home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
