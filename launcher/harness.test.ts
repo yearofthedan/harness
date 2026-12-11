@@ -33,14 +33,18 @@ const origin = (root: string): string => {
   return bare;
 };
 
-const localRuntime = (root: string): Runtime & { containers: Map<string, string>; volumes: string[] } => {
+const localRuntime = (root: string): Runtime & { containers: Map<string, string>; installs: string[][]; sessions: string[][] } => {
   const containers = new Map<string, string>();
+  const sessions: string[][] = [];
   const inside = (container: string, argv: string[], input?: Buffer | string) => {
     const dir = containers.get(container);
     if (!dir) throw new Error(`no container ${container}`);
     const work = join(dir, 'work');
     const [command = '', ...args] = argv.map((arg) => arg.replace(/^\/work$/, work));
-    if (command === 'harness-session') return Buffer.alloc(0);
+    if (command === 'harness-session') {
+      sessions.push(args);
+      return Buffer.alloc(0);
+    }
     if (command === 'harness-verify') return run('sh', ['-c', './do check'], { cwd: work });
     const env = { ...process.env, HOME: join(dir, 'home') };
     const result = spawnSync(command, args, { input, env, cwd: work, maxBuffer: 2 ** 30 });
@@ -55,10 +59,11 @@ const localRuntime = (root: string): Runtime & { containers: Map<string, string>
   };
   return {
     containers,
-    volumes: [] as string[],
+    installs: [] as string[][],
+    sessions,
     ensureProxy() {},
-    ensureVolume(volume) {
-      this.volumes.push(volume);
+    installTools(_image, argv) {
+      this.installs.push(argv);
     },
     startWorker: create,
     startRunner: create,
@@ -90,12 +95,13 @@ const machine = (answers: boolean[] = []) => {
   const runtime = localRuntime(root);
   const said: string[] = [];
   const home = join(root, 'home');
+  const current = { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', devSkills: 'fed4321cba' };
   const plugin = join(root, 'ponytail');
   mkdirSync(plugin);
   writeFileSync(join(plugin, 'marketplace.json'), '{}');
   const h = harness({
     run,
-    tools: () => ({ omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', devSkills: 'fed4321cba' }),
+    tools: () => ({ ...current }),
     archive: () => run('tar', ['-c', '-C', plugin, '.']),
     runtime,
     home,
@@ -111,7 +117,7 @@ const machine = (answers: boolean[] = []) => {
     writeFileSync(join(work(change), 'notes.md'), content);
     git(work(change), 'commit', '--quiet', '-am', `edit for ${change}`);
   };
-  return { root, remote, runtime, said, home, h, work, commit, clients: join(home, 'gateway', 'clients.json') };
+  return { root, remote, runtime, said, home, h, work, commit, current, clients: join(home, 'gateway', 'clients.json') };
 };
 
 describe('parse', () => {
@@ -145,11 +151,11 @@ describe('start', () => {
     assert.ok(!readFileSync(clients, 'utf8').includes(token));
   });
 
-  it('installs omp and Bun into a cache volume named by their versions, and records the tools it used', () => {
+  it('installs the configured omp and Bun, starts omp on them, and records the tools it used', () => {
     const { h, remote, runtime, home } = machine();
     h.start('repo/a', { from: remote });
-    h.start('repo/b');
-    assert.deepEqual(runtime.volumes, ['harness-tools-omp-19.5.0-bun-1.4.5', 'harness-tools-omp-19.5.0-bun-1.4.5']);
+    assert.deepEqual(runtime.installs, [['harness-tools', '1.4.5', '19.5.0']]);
+    assert.equal(runtime.sessions[0]?.[1], 'omp-19.5.0-bun-1.4.5');
     const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
     assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', devSkills: 'fed4321cba' });
   });
@@ -171,6 +177,33 @@ describe('start', () => {
     const { h, remote } = machine();
     h.start('repo/a', { from: remote });
     assert.throws(() => h.start('repo/a'), /already exists/);
+  });
+});
+
+describe('refresh', () => {
+  it('moves a running worker to the latest tools and resumes the same omp session', () => {
+    const { h, remote, runtime, home, current, work, clients } = machine();
+    h.start('repo/a', { from: remote });
+    writeFileSync(join(work('a'), 'notes.md'), 'unsaved\n');
+    const token = readFileSync(clients, 'utf8');
+    current.omp = '19.6.0';
+    h.refresh('repo/a');
+    assert.deepEqual(runtime.installs.at(-1), ['harness-tools', '1.4.5', '19.6.0']);
+    assert.equal(runtime.sessions[1]?.[0], runtime.sessions[0]?.[0]);
+    assert.equal(runtime.sessions[1]?.[1], 'omp-19.6.0-bun-1.4.5');
+    assert.equal(readFileSync(join(work('a'), 'notes.md'), 'utf8'), 'unsaved\n');
+    assert.equal(readFileSync(clients, 'utf8'), token);
+    const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
+    assert.equal(record.tools.omp, '19.6.0');
+    assert.deepEqual(record.toolHistory.map((tools: { omp: string }) => tools.omp), ['19.5.0', '19.6.0']);
+  });
+
+  it('refuses a worker that has finished', () => {
+    const { h, remote, commit } = machine();
+    h.start('repo/a', { from: remote });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    assert.throws(() => h.refresh('repo/a'), /only a running worker refreshes/);
   });
 });
 

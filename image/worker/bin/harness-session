@@ -1,9 +1,24 @@
 #!/bin/sh
 set -eu
-omp plugin marketplace add "$HOME/ponytail"
-omp plugin marketplace add "$HOME/snippets"
-omp plugin install ponytail@ponytail
-omp plugin install dev-skills@snippets
+session=$1
+export PATH="/opt/tools/$2/bin:$PATH"
+
+plugin() {
+  if omp plugin marketplace list | grep -qF "$HOME/$1"; then
+    omp plugin marketplace update "$1"
+  else
+    omp plugin marketplace add "$HOME/$1"
+  fi
+  if omp plugin list --json | grep -qF "\"$2\""; then
+    omp plugin upgrade "$2"
+  else
+    omp plugin install "$2"
+  fi
+}
+
+plugin ponytail ponytail@ponytail
+plugin snippets dev-skills@snippets
 cd /work
 if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
-exec tmux new-session -d -s omp -c /work omp --config /opt/harness/omp/config.yml
+tmux kill-session -t omp 2>/dev/null || true
+exec tmux new-session -d -s omp -c /work -e "PATH=$PATH" omp --config /opt/harness/omp/config.yml --session-id "$session"

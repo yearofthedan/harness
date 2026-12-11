@@ -10,6 +10,7 @@ const usage = `usage: harness <command> [<repo>/<change>] [options]
 
   start <repo>/<change> [--from <git url>] [--base <rev>] [--detach]
   attach <repo>/<change>
+  refresh <repo>/<change>
   list
   finish <repo>/<change> [--yes]
   verify <repo>/<change>
@@ -77,6 +78,9 @@ try {
     case 'start':
       h.start(id, { from: values.from, base: values.base });
       if (!values.detach) h.attach(id);
+      break;
+    case 'refresh':
+      h.refresh(id);
       break;
     case 'attach':
       h.attach(id);

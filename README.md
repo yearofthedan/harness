@@ -23,12 +23,16 @@ proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp
 What moves faster arrives when a worker starts:
 
 - omp and Bun, at the versions [`tools.json`](tools.json) names (`latest`, or a pinned version), installed once per
-  version pair into the `harness-tools-omp-<omp>-bun-<bun>` volume and mounted read-only;
+  version pair into the `harness-tools` volume, which workers mount read-only;
 - Ponytail and dev-skills at the refs `tools.json` names (`latest` is the default branch), from mirrors under
   `~/.harness/tools/`; each is registered as a local marketplace, so dev-skills installs as `dev-skills@snippets`;
 - the repo's dependencies, from its lockfile, through the shared `harness-pnpm-store` volume.
 
-`run.json` records the omp, Bun, Ponytail and dev-skills versions each worker used.
+`run.json` records the omp, Bun, Ponytail and dev-skills versions each worker used, in order.
+
+`refresh` brings a running worker to the versions `tools.json` resolves to now. The checkout, its uncommitted edits and
+the token stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on; omp
+migrates older session files forward. A turn in progress is cut off, so refresh between turns.
 
 ## Setup
 
@@ -48,6 +52,7 @@ another runtime, such as `host.docker.internal`.
 harness start warp/fix-export-surface --from https://github.com/yearofthedan/warp.git   # --from only the first time
 harness list
 harness attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
+harness refresh warp/fix-export-surface       # latest tools.json versions, then omp restarts on the same session
 harness finish warp/fix-export-surface        # refuses uncommitted work; exports, then asks before retiring
 harness verify warp/fix-export-surface        # fresh runner: rebase onto current main, then ./do check
 harness publish warp/fix-export-surface       # pushes the verified commit to main; --branch pushes to a branch instead

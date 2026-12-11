@@ -3,13 +3,14 @@ import { type Run, text } from './shell.ts';
 export const network = 'harness';
 export const proxy = 'harness-proxy';
 export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
+export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 
 export type Container = { change: string; state: string };
 
 export type Runtime = {
   ensureProxy(image: string, gatewayHost: string): void;
-  ensureVolume(volume: string, image: string, path: string, argv: string[]): void;
+  installTools(image: string, argv: string[]): void;
   startWorker(container: string, change: string, image: string, mounts: string[]): void;
   startRunner(container: string, image: string, mounts: string[]): void;
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
@@ -20,7 +21,7 @@ export type Runtime = {
   imageId(image: string): string;
 };
 
-const exists = (run: Run, kind: 'network' | 'container' | 'volume', name: string): boolean => {
+const exists = (run: Run, kind: 'network' | 'container', name: string): boolean => {
   try {
     run('docker', [kind, 'inspect', name], { quiet: true });
     return true;
@@ -38,15 +39,8 @@ export const docker = (run: Run): Runtime => ({
     run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', '-e', `GATEWAY_HOST=${gatewayHost}`, image]);
     run('docker', ['network', 'connect', network, proxy]);
   },
-  ensureVolume(volume, image, path, argv) {
-    if (exists(run, 'volume', volume)) return;
-    run('docker', ['volume', 'create', volume]);
-    try {
-      run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${volume}:${path}`, image, ...argv]);
-    } catch (error) {
-      run('docker', ['volume', 'rm', volume], { quiet: true });
-      throw error;
-    }
+  installTools(image, argv) {
+    run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv]);
   },
   startWorker(container, change, image, mounts) {
     run('docker', ['volume', 'create', container]);

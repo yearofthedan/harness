@@ -1,3 +1,7 @@
 #!/bin/sh
 set -eu
-npm install --global --prefix /opt/tools "bun@$1" "@oh-my-pi/pi-coding-agent@$2"
+dir="/opt/tools/omp-$2-bun-$1"
+[ -d "$dir" ] && exit 0
+rm -rf "$dir.partial"
+npm install --global --prefix "$dir.partial" "bun@$1" "@oh-my-pi/pi-coding-agent@$2"
+mv "$dir.partial" "$dir"
