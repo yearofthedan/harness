@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { admitted } from './clients.ts';
+import { harness, parse } from './harness.ts';
+import type { Runtime } from './runtime.ts';
+import { run, text } from './shell.ts';
+
+const identity = {
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+Object.assign(process.env, identity);
+
+const git = (cwd: string, ...args: string[]) => text(run('git', args, { cwd }));
+
+const origin = (root: string): string => {
+  const work = join(root, 'origin-work');
+  mkdirSync(work);
+  git(work, 'init', '--quiet', '--initial-branch', 'main');
+  writeFileSync(join(work, 'notes.md'), 'one\n');
+  writeFileSync(join(work, 'do'), '#!/bin/sh\ngrep -qv broken notes.md\n');
+  chmodSync(join(work, 'do'), 0o755);
+  git(work, 'add', '.');
+  git(work, 'commit', '--quiet', '-m', 'first');
+  const bare = join(root, 'origin.git');
+  git(root, 'clone', '--quiet', '--bare', work, bare);
+  return bare;
+};
+
+const localRuntime = (root: string): Runtime & { containers: Map<string, string> } => {
+  const containers = new Map<string, string>();
+  const inside = (container: string, argv: string[], input?: Buffer | string) => {
+    const dir = containers.get(container);
+    if (!dir) throw new Error(`no container ${container}`);
+    const work = join(dir, 'work');
+    const [command = '', ...args] = argv.map((arg) => arg.replace(/^\/work$/, work));
+    if (command === 'harness-session') return Buffer.alloc(0);
+    if (command === 'harness-verify') return run('sh', ['-c', './do check'], { cwd: work });
+    const env = { ...process.env, HOME: join(dir, 'home') };
+    const result = spawnSync(command, args, { input, env, cwd: work, maxBuffer: 2 ** 30 });
+    if (result.status !== 0) throw new Error(`${argv.join(' ')} failed: ${result.stderr}`);
+    return result.stdout;
+  };
+  const create = (container: string) => {
+    const dir = join(root, 'containers', container);
+    mkdirSync(join(dir, 'work'), { recursive: true });
+    mkdirSync(join(dir, 'home'), { recursive: true });
+    containers.set(container, dir);
+  };
+  return {
+    containers,
+    ensureProxy() {},
+    startWorker: create,
+    startRunner: create,
+    exec: inside,
+    passes(container, argv) {
+      try {
+        inside(container, argv);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    attach() {},
+    remove(container) {
+      const dir = containers.get(container);
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      containers.delete(container);
+    },
+    list() {
+      return [...containers.keys()].map((name) => ({ change: name, state: 'running' }));
+    },
+    imageId: () => 'sha256:image',
+  };
+};
+
+const machine = (answers: boolean[] = []) => {
+  const root = mkdtempSync(join(tmpdir(), 'harness-test-'));
+  const remote = origin(root);
+  const runtime = localRuntime(root);
+  const said: string[] = [];
+  const home = join(root, 'home');
+  const h = harness({
+    run,
+    runtime,
+    home,
+    models: ['anthropic/*'],
+    gatewayHost: 'gateway',
+    workerImage: 'worker',
+    proxyImage: 'proxy',
+    confirm: () => answers.shift() ?? false,
+    say: (line) => said.push(line),
+  });
+  const work = (change: string) => join(runtime.containers.get(`harness-repo-${change}`) ?? '', 'work');
+  const commit = (change: string, content: string) => {
+    writeFileSync(join(work(change), 'notes.md'), content);
+    git(work(change), 'commit', '--quiet', '-am', `edit for ${change}`);
+  };
+  return { root, remote, runtime, said, home, h, work, commit, clients: join(home, 'gateway', 'clients.json') };
+};
+
+describe('parse', () => {
+  it('splits a change id into its repo and change', () => {
+    assert.deepEqual(parse('warp/fix-export-surface'), { repo: 'warp', change: 'fix-export-surface' });
+  });
+
+  it('refuses an id that is not <repo>/<change>', () => {
+    for (const id of ['warp', 'warp/a/b', 'Warp/x', '../x/y', 'warp/']) assert.throws(() => parse(id), /not a change/);
+  });
+});
+
+describe('start', () => {
+  it('gives each change its own checkout at the base commit, and its own token', () => {
+    const { h, remote, work, clients } = machine();
+    h.start('repo/a', { from: remote });
+    h.start('repo/b');
+    assert.equal(git(work('a'), 'branch', '--show-current'), 'a');
+    assert.equal(git(work('b'), 'branch', '--show-current'), 'b');
+    assert.equal(git(work('a'), 'rev-parse', 'HEAD'), git(work('b'), 'rev-parse', 'HEAD'));
+    assert.equal(git(work('a'), 'remote'), '');
+    assert.deepEqual(admitted(clients), ['harness-repo-a', 'harness-repo-b']);
+  });
+
+  it('writes the worker its own gateway token, kept only as a digest on the host', () => {
+    const { h, remote, runtime, clients } = machine();
+    h.start('repo/a', { from: remote });
+    const models = readFileSync(join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/models.yml'), 'utf8');
+    const token = /apiKey: (\S+)/.exec(models)?.[1] ?? '';
+    assert.notEqual(token, '');
+    assert.ok(!readFileSync(clients, 'utf8').includes(token));
+  });
+
+  it('needs --from the first time it meets a repo', () => {
+    const { h } = machine();
+    assert.throws(() => h.start('repo/a'), /--from <git url>/);
+  });
+
+  it('refuses a change that already exists', () => {
+    const { h, remote } = machine();
+    h.start('repo/a', { from: remote });
+    assert.throws(() => h.start('repo/a'), /already exists/);
+  });
+});
+
+describe('finish', () => {
+  it('refuses while the checkout has uncommitted changes', () => {
+    const { h, remote, work } = machine();
+    h.start('repo/a', { from: remote });
+    writeFileSync(join(work('a'), 'notes.md'), 'unsaved\n');
+    assert.throws(() => h.finish('repo/a', { yes: true }), /uncommitted changes/);
+  });
+
+  it('exports the commits, then revokes the token and removes the worker', () => {
+    const { h, remote, home, commit, runtime, clients } = machine();
+    h.start('repo/a', { from: remote });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    assert.ok(existsSync(join(home, 'runs/repo/a/change.bundle')));
+    assert.match(readFileSync(join(home, 'runs/repo/a/change.patch'), 'utf8'), /edit for a/);
+    assert.deepEqual(admitted(clients), []);
+    assert.equal(runtime.containers.size, 0);
+  });
+
+  it('keeps the worker and its token when the export is not confirmed', () => {
+    const { h, remote, commit, runtime, clients } = machine([false]);
+    h.start('repo/a', { from: remote });
+    commit('a', 'two\n');
+    h.finish('repo/a');
+    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    assert.equal(runtime.containers.size, 1);
+  });
+});
+
+describe('verify and publish', () => {
+  it('publishes a verified change to main', () => {
+    const { h, remote, commit } = machine();
+    h.start('repo/a', { from: remote });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    assert.equal(h.verify('repo/a'), true);
+    h.publish('repo/a');
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
+  });
+
+  it('refuses to publish a change whose check failed', () => {
+    const { h, remote, commit } = machine();
+    h.start('repo/a', { from: remote });
+    commit('a', 'broken\n');
+    h.finish('repo/a', { yes: true });
+    assert.equal(h.verify('repo/a'), false);
+    assert.throws(() => h.publish('repo/a'), /no passing verification/);
+  });
+
+  it('refuses to publish once main has moved since the verification', () => {
+    const { h, remote, commit } = machine();
+    h.start('repo/a', { from: remote });
+    h.start('repo/b');
+    commit('a', 'from a\n');
+    h.finish('repo/a', { yes: true });
+    assert.equal(h.verify('repo/a'), true);
+    commit('b', 'from b\n');
+    h.finish('repo/b', { yes: true });
+    assert.equal(h.verify('repo/b'), true);
+    h.publish('repo/a');
+    assert.throws(() => h.publish('repo/b'), /no passing verification on main/);
+  });
+
+  it('refuses to verify a change that no longer rebases onto main', () => {
+    const { h, remote, commit } = machine();
+    h.start('repo/a', { from: remote });
+    h.start('repo/b');
+    commit('a', 'from a\n');
+    commit('b', 'from b\n');
+    h.finish('repo/a', { yes: true });
+    h.finish('repo/b', { yes: true });
+    h.verify('repo/a');
+    h.publish('repo/a');
+    assert.throws(() => h.verify('repo/b'), /does not rebase cleanly/);
+  });
+
+  it('publishes to a branch of the change name when asked', () => {
+    const { h, remote, commit } = machine();
+    h.start('repo/a', { from: remote });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    h.verify('repo/a');
+    h.publish('repo/a', { branch: true });
+    assert.equal(git(remote, 'show', 'a:notes.md'), 'two');
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
+  });
+});

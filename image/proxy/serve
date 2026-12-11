@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+socat TCP-LISTEN:4000,fork,reuseaddr "TCP:${GATEWAY_HOST}:4000" &
+exec tinyproxy -d -c /etc/tinyproxy/tinyproxy.conf

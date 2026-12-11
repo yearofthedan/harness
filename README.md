@@ -1,0 +1,53 @@
+# harness
+
+Runs each agent change in its own disposable container. A worker holds a private checkout and one revocable model
+token. Every other credential stays on the host, and the host pushes only a change it has verified on current `main`.
+
+**Reader:** whoever sets up the harness on a Mac and drives changes through it.
+
+## What runs where
+
+| Part | Runs | Holds |
+| --- | --- | --- |
+| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, omp with dev-skills and Ponytail, its own gateway token |
+| `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888, relay to the gateway on 4000 |
+| `omp auth-broker` | Host | Provider accounts, OAuth refresh |
+| `omp auth-gateway` | Host | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json` |
+| `h` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
+
+The worker image pins omp, Bun, Ponytail and this repo's dev-skills ([`image/worker/Containerfile`](image/worker/Containerfile)).
+omp starts with [`image/worker/omp/config.yml`](image/worker/omp/config.yml) as a `--config` overlay, which outranks
+a checkout's `.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json).
+
+## Setup
+
+```sh
+./do harness-setup                      # builds harness-worker and harness-proxy, links h into ~/.local/bin
+omp auth-broker serve &
+OMP_AUTH_BROKER_URL=http://127.0.0.1:8765 \
+  omp auth-gateway serve --bind 127.0.0.1:4000 --clients ~/.harness/gateway/clients.json &
+```
+
+The proxy reaches the gateway at `host.lima.internal`, Colima's name for the Mac. Set `HARNESS_GATEWAY_HOST` for
+another runtime, such as `host.docker.internal`.
+
+## A change, start to finish
+
+```sh
+h start warp/fix-export-surface --from https://github.com/yearofthedan/warp.git   # --from only the first time
+h list
+h attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d
+h finish warp/fix-export-surface        # refuses uncommitted work; exports, then asks before retiring
+h verify warp/fix-export-surface        # fresh runner: rebase onto current main, then ./do check
+h publish warp/fix-export-surface       # pushes the verified commit to main; --branch pushes to a branch instead
+```
+
+`finish` writes `change.bundle`, `change.patch` and the agent's lessons and sessions to
+`~/.harness/runs/<repo>/<change>/`. Retiring removes the worker's token from `clients.json`, which the gateway rereads
+every 10 seconds. `verify` records its result under the `main` commit it ran on, so `publish` refuses once `main`
+moves. A change that no longer rebases cleanly starts again from `main`.
+
+## Tests
+
+`node --test 'harness/launcher/*.test.ts'` runs the launcher against real git and a local stand-in for the container
+runtime.

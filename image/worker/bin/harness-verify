@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd /work
+if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
+exec ./do check

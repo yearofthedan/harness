@@ -1,0 +1,26 @@
+FROM node:26-bookworm-slim
+
+ARG BUN_VERSION=1.4.5
+ARG OMP_VERSION=19.5.0
+ARG PONYTAIL_REF=14f133a35df6c6e629faaec19135c0aa79d05665
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git tmux \
+  && rm -rf /var/lib/apt/lists/*
+RUN npm install -g "bun@${BUN_VERSION}" "@oh-my-pi/pi-coding-agent@${OMP_VERSION}" corepack \
+  && corepack enable pnpm
+RUN git clone --quiet https://github.com/DietrichGebert/ponytail /opt/harness/ponytail \
+  && git -C /opt/harness/ponytail checkout --quiet "${PONYTAIL_REF}"
+
+COPY .claude-plugin /opt/harness/snippets/.claude-plugin
+COPY plugins /opt/harness/snippets/plugins
+COPY harness/image/worker/omp /opt/harness/omp
+COPY harness/image/worker/bin /usr/local/bin
+
+RUN mkdir /work && chown node:node /work
+USER node
+RUN omp plugin marketplace add /opt/harness/ponytail \
+  && omp plugin marketplace add /opt/harness/snippets \
+  && omp plugin install ponytail@ponytail \
+  && omp plugin install dev-skills@snippets
+WORKDIR /work

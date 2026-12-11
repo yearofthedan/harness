@@ -1,0 +1,15 @@
+#!/bin/sh
+# help: Build the harness images and put the h launcher on your PATH.
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+home=${HARNESS_HOME:-$HOME/.harness}
+bin=${HARNESS_BIN:-$HOME/.local/bin}
+
+docker build -f "$root/harness/image/worker/Containerfile" -t harness-worker "$root"
+docker build -f "$root/harness/image/proxy/Containerfile" -t harness-proxy "$root"
+
+mkdir -p "$home/gateway" "$bin"
+[ -f "$home/gateway/clients.json" ] || echo '{}' > "$home/gateway/clients.json"
+ln -sf "$root/harness/launcher/h" "$bin/h"
+echo "Linked $bin/h. Start the auth broker and gateway as harness/README.md shows, then h start."
