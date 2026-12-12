@@ -50,6 +50,10 @@ OMP_AUTH_BROKER_URL=http://127.0.0.1:8765 \
   omp auth-gateway serve --bind 127.0.0.1:4000 --clients ~/.harness/gateway/clients.json &
 ```
 
+`harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker and
+gateway on the host, docker and the images, the proxy, and, from a throwaway worker, that the registry and gateway are
+reachable while other hosts are not.
+
 The proxy reaches the gateway at `host.lima.internal`, Colima's name for the Mac. Set `HARNESS_GATEWAY_HOST` for
 another runtime, such as `host.docker.internal`.
 

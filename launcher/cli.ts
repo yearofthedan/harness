@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Plugin, type Tools } from './harness.ts';
-import { docker, dockerProblem } from './runtime.ts';
+import { doctor, type Probes } from './doctor.ts';
+import { confined, docker, dockerProblem, network } from './runtime.ts';
 import { run, text } from './shell.ts';
 
 const usage = `usage: harness <command> [<repo>/<change>] [options]
@@ -12,6 +14,7 @@ const usage = `usage: harness <command> [<repo>/<change>] [options]
   attach <repo>/<change>
   refresh <repo>/<change>
   list
+  doctor
   finish <repo>/<change> [--yes]
   verify <repo>/<change>
   publish <repo>/<change> [--branch]`;
@@ -60,6 +63,8 @@ const tools = (): Tools => ({
   devSkills: commit('snippets', wanted.devSkills),
 });
 
+const gatewayHost = process.env.HARNESS_GATEWAY_HOST ?? 'host.lima.internal';
+
 const h = harness({
   run,
   tools,
@@ -67,18 +72,76 @@ const h = harness({
   runtime: docker(run),
   home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
-  gatewayHost: process.env.HARNESS_GATEWAY_HOST ?? 'host.lima.internal',
+  gatewayHost,
   workerImage: 'harness-worker',
   proxyImage: 'harness-proxy',
   confirm,
   say: (line) => console.log(line),
 });
 
+const probeScript = `
+const reach = async (url) => {
+  try { return (await fetch(url, { signal: AbortSignal.timeout(5000) })).status; }
+  catch (error) { return String(error.cause?.code ?? error.cause?.message ?? error.message); }
+};
+console.log(JSON.stringify({
+  registry: await reach('https://registry.npmjs.org/'),
+  gateway: await reach('http://harness-proxy:4000/'),
+  outside: await reach('https://example.com/'),
+}));`;
+
+const probes: Probes = {
+  node: process.versions.node,
+  docker: () => dockerProblem(run),
+  missingImages: () => ['harness-worker', 'harness-proxy'].filter((image) => {
+    try {
+      run('docker', ['image', 'inspect', image], { quiet: true });
+      return false;
+    } catch {
+      return true;
+    }
+  }),
+  omp: () => {
+    try {
+      return text(run('omp', ['--version'], { quiet: true })).replace(/^omp\//, '');
+    } catch {
+      return undefined;
+    }
+  },
+  listening: (port) => new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port, timeout: 1000 });
+    const done = (open: boolean) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.on('connect', () => done(true)).on('error', () => done(false)).on('timeout', () => done(false));
+  }),
+  clients: () => {
+    const path = join(home, 'gateway', 'clients.json');
+    try {
+      JSON.parse(readFileSync(path, 'utf8'));
+      return undefined;
+    } catch (error) {
+      return `${path} does not parse (${error instanceof Error ? error.message : error}). Run: ./do harness-setup`;
+    }
+  },
+  proxy: () => {
+    try {
+      docker(run).ensureProxy('harness-proxy', gatewayHost);
+      return undefined;
+    } catch (error) {
+      return `harness-proxy did not start: ${error instanceof Error ? error.message : error}`;
+    }
+  },
+  fromWorker: () => JSON.parse(text(run('docker', ['run', '--rm', '--network', network, ...confined,
+    'harness-worker', 'node', '--input-type=module', '-e', probeScript]))),
+};
+
 const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
-  if (problem) throw new Error(problem);
+  if (problem) throw new Error(`${problem}. Then harness doctor checks the rest of the setup.`);
   switch (command) {
     case 'start':
       h.start(id, { from: values.from, base: values.base });
@@ -99,6 +162,12 @@ try {
     case 'verify':
       if (!h.verify(id)) process.exitCode = 1;
       break;
+    case 'doctor': {
+      const lines = await doctor(probes);
+      for (const line of lines) console.log(`${line.ok ? '✓' : '✗'} ${line.text}`);
+      if (lines.some((line) => !line.ok)) process.exitCode = 1;
+      break;
+    }
     case 'publish':
       h.publish(id, { branch: values.branch });
       break;

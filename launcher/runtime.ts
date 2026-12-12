@@ -43,7 +43,7 @@ export const dockerProblem = (run: Run): string | undefined => {
   }
 };
 
-const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
+export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
 
 export const docker = (run: Run): Runtime => ({
   ensureProxy(image, gatewayHost) {
