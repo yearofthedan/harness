@@ -94,6 +94,21 @@ refuses the push, and `publish` then says so; publish to a branch and open the p
 every 10 seconds. `verify` records its result under the `main` commit it ran on, so `publish` refuses once `main`
 moves. A change that no longer rebases cleanly starts again from `main`.
 
+## Dashboard
+
+`harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. Each change shows
+its state, how long its container has run, the omp, Bun, Ponytail and dev-skills versions it runs and how often it was
+refreshed, a link to each omp session's transcript, and the actions its state allows: refresh, ship and finish while it
+runs; verify, publish and ship once finished. An action runs the same `harness` command, and its output appears on the
+page.
+
+A transcript is the session file copied out of the worker, or out of `agent.tar` once the worker has retired, and
+rendered by the host's `omp --export`. The page loads the viewer's scripts from the web.
+
+The link carries a token that the page trades for a cookie, and every action also posts the token. The server answers
+only to `127.0.0.1` and `localhost` and refuses posts from another origin. `ship` and `publish` push with your git login,
+so no other page in your browser can start them.
+
 ## Tests
 
 `node --test 'harness/launcher/*.test.ts'` runs the launcher against real git and a local stand-in for the container

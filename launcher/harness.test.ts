@@ -397,3 +397,17 @@ describe('ship', () => {
     assert.ok(runtime.containers.has('harness-repo-a'));
   });
 });
+
+describe('workers', () => {
+  it('reports each change with its tools and lists the omp sessions in its worker', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const sessions = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/sessions/--work--');
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, '2026_abc.jsonl'), '{}\n');
+    const [worker] = h.workers();
+    assert.equal(worker?.id, 'repo/a');
+    assert.equal(worker?.tools.omp, '19.5.0');
+    assert.deepEqual(h.sessions('a'), ['sessions/--work--/2026_abc.jsonl']);
+  });
+});

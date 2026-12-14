@@ -34,6 +34,8 @@ type RunRecord = {
   bundleSha256?: string;
 };
 
+export type Worker = { id: string; state: string; age?: string; base: string; tools: Tools; toolHistory: Tools[] };
+
 type Verification = { candidate: string; main: string; image: string; passed: boolean };
 
 const name = /^[a-z0-9][a-z0-9._-]*$/;
@@ -146,6 +148,27 @@ export const harness = (setup: Setup) => {
   const pack = (dir: string) => run('tar', ['-c', '--no-xattrs', '-C', dir, '.']);
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
+
+  const workers = (): Worker[] => {
+    const containers = new Map(runtime.list().map((container) => [container.change, container]));
+    return changes().sort((a, b) => `${a.repo}/${a.change}`.localeCompare(`${b.repo}/${b.change}`)).map(({ repo, change }) => {
+      const record: RunRecord = JSON.parse(readFileSync(join(runDir(repo, change), 'run.json'), 'utf8'));
+      const id = `${repo}/${change}`;
+      const container = containers.get(id);
+      const state = record.state === 'running' ? (container?.state ?? 'missing') : record.state;
+      return { id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory };
+    });
+  };
+
+  const sessionTree = (id: string): string => {
+    const { record, dir, container } = load(id);
+    const tree = scratch('sessions');
+    const agent = join(dir, 'agent.tar');
+    const archive = record.state === 'running' ? runtime.exec(container, ['sh', '-c', workerAgentFiles])
+      : existsSync(agent) ? readFileSync(agent) : Buffer.alloc(0);
+    if (archive.length > 0) run('tar', ['-x', '-C', tree], { input: archive, quiet: true });
+    return tree;
+  };
 
   const exportChange = (id: string): string => {
     const { record, dir, container, mirror } = load(id);
@@ -300,15 +323,32 @@ export const harness = (setup: Setup) => {
     },
 
     list(): string[] {
-      const states = new Map(runtime.list().map(({ change, state }) => [change, state]));
-      const root = join(home, 'runs');
-      if (!existsSync(root)) return [];
-      return run('find', [root, '-name', 'run.json']).toString('utf8').split('\n').filter(Boolean).sort().map((file) => {
-        const record: RunRecord = JSON.parse(readFileSync(file, 'utf8'));
-        const id = `${record.repo}/${record.change}`;
-        const state = record.state === 'running' ? (states.get(id) ?? 'missing') : record.state;
-        return `${id}\t${state}\t${record.base.slice(0, 7)}`;
-      });
+      return workers().map(({ id, state, base }) => `${id}\t${state}\t${base.slice(0, 7)}`);
+    },
+
+    workers,
+
+    sessions(id: string): string[] {
+      const dir = sessionTree(id);
+      try {
+        return run('find', [dir, '-mindepth', '3', '-maxdepth', '3', '-name', '*.jsonl']).toString('utf8').split('\n')
+          .filter(Boolean).map((file) => file.slice(dir.length + 1)).sort();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+
+    transcript(id: string, session: string): Buffer {
+      const dir = sessionTree(id);
+      try {
+        const files = run('find', [dir, '-mindepth', '3', '-maxdepth', '3', '-name', '*.jsonl']).toString('utf8').split('\n');
+        if (!files.includes(join(dir, session))) throw new Error(`${id} has no session ${session}`);
+        const html = join(dir, 'transcript.html');
+        run('omp', ['--export', join(dir, session), html], { quiet: true });
+        return readFileSync(html);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
 
     finish(id: string, options: { yes?: boolean } = {}) {

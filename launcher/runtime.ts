@@ -7,7 +7,7 @@ export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
 export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 
-export type Container = { change: string; state: string };
+export type Container = { change: string; state: string; age?: string };
 
 export type GatewaySpec = { image: string; argv: string[]; env: Record<string, string>; mounts: string[]; user: string };
 
@@ -105,10 +105,10 @@ export const docker = (run: Run): Runtime => ({
     }
   },
   list() {
-    const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Label "${label}"}}\t{{.State}}`]));
+    const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]));
     return lines === '' ? [] : lines.split('\n').map((line) => {
-      const [change = '', state = ''] = line.split('\t');
-      return { change, state };
+      const [change = '', state = '', age] = line.split('\t');
+      return { change, state, age };
     });
   },
   imageId(image) {

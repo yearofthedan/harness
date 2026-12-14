@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Plugin, repoSource, type Tools } from './harness.ts';
+import { dashboard } from './dashboard.ts';
 import { doctor, type Probes } from './doctor.ts';
 import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
@@ -23,6 +26,7 @@ const usage = `usage: harness <command> [arguments] [options]
   verify <repo>/<change>
   publish <repo>/<change> [--branch <name>]
   ship <repo>/<change> [--branch <name>]      finish, verify and publish, stopping at the first failure
+  dashboard [--port <port>]                   a page on 127.0.0.1 showing each change, with its actions
 
 A change is <repo>/<change>, or just <change> when no other repo has one of that name.`;
 
@@ -41,6 +45,7 @@ const { positionals, values } = parseArgs({
     yes: { type: 'boolean' },
     branch: { type: 'string' },
     name: { type: 'string' },
+    port: { type: 'string' },
   },
 });
 const [command, id = ''] = positionals;
@@ -206,7 +211,7 @@ const probes: Probes = {
     'harness-worker', 'node', '--input-type=module', '-e', probeScript]))),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'ship', 'gateway'];
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'ship', 'gateway', 'dashboard'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
@@ -252,6 +257,36 @@ try {
     case 'ship':
       if (!h.ship(id, { branch: values.branch })) process.exitCode = 1;
       break;
+    case 'dashboard': {
+      const port = Number(values.port ?? 7777);
+      const token = randomBytes(24).toString('base64url');
+      const board = dashboard({
+        token,
+        port,
+        workers: () => h.workers(),
+        gateway: () => control.status(),
+        sessions: (change) => h.sessions(change),
+        transcript: (change, session) => h.transcript(change, session),
+        spawn: (argv, output, exit) => {
+          const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), ...argv], { stdio: ['ignore', 'pipe', 'pipe'] });
+          child.stdout.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));
+          child.stderr.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));
+          child.on('close', exit);
+        },
+      });
+      createServer((request, response) => {
+        let body = '';
+        request.on('data', (chunk: Buffer) => {
+          body += chunk.toString('utf8');
+        });
+        request.on('end', () => {
+          board.handle({ method: request.method ?? 'GET', url: request.url ?? '/', headers: request.headers as Record<string, string>, body })
+            .then((answer) => response.writeHead(answer.status, answer.headers).end(answer.body))
+            .catch((error: unknown) => response.writeHead(500).end(error instanceof Error ? error.message : String(error)));
+        });
+      }).listen(port, '127.0.0.1', () => console.log(`harness dashboard: http://127.0.0.1:${port}/?token=${token}`));
+      break;
+    }
     case 'publish':
       h.publish(id, { branch: values.branch });
       break;
