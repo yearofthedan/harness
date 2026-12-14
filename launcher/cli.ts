@@ -258,7 +258,11 @@ try {
         const started = h.start(repoSource(id || undefined, () => text(run('git', ['remote', 'get-url', 'origin'], { quiet: true }))),
           { from: values.from, base: values.base, name: values.name });
         activity?.done(0);
-        if (!values.detach) h.attach(started);
+        if (values.detach) console.log(`harness attach ${started} opens its omp`);
+        else {
+          console.log(`attaching to ${started}: C-b d detaches, harness attach ${started} comes back`);
+          h.attach(started);
+        }
       }
       break;
     case 'refresh':

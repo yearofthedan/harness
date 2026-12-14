@@ -8,3 +8,5 @@ disabledProviders:
   - ollama
   - lm-studio
   - llama.cpp
+startup:
+  setupWizard: false
