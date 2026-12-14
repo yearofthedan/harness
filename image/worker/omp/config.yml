@@ -5,3 +5,6 @@ skills:
 disabledProviders:
   - codex
   - opencode
+  - ollama
+  - lm-studio
+  - llama.cpp
