@@ -7,6 +7,7 @@ import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Plugin, repoSource, type Tools } from './harness.ts';
+import { activities, record } from './activity.ts';
 import { dashboard } from './dashboard.ts';
 import { doctor, type Probes } from './doctor.ts';
 import { image } from './images.ts';
@@ -67,6 +68,13 @@ const [command, id = ''] = positionals;
 
 process.env.COPYFILE_DISABLE = '1';
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
+const recorded = ['start', 'refresh', 'finish', 'verify', 'publish', 'ship', 'upgrade'].includes(command ?? '')
+  || (command === 'gateway' && id !== 'status');
+const activity = recorded ? record(home, process.argv.slice(2)) : undefined;
+const say = (line: string) => {
+  console.log(line);
+  activity?.say(line);
+};
 const root = join(import.meta.dirname, '..', '..');
 const workerImage = image(root, 'worker');
 const proxyImage = image(root, 'proxy');
@@ -104,7 +112,7 @@ const h = harness({
   workerImage: workerImage.ref,
   proxyImage: proxyImage.ref,
   confirm,
-  say: (line) => console.log(line),
+  say,
 });
 
 const listening = (port: number) => new Promise<boolean>((resolve) => {
@@ -175,7 +183,7 @@ const control = gatewayControl({
   worker: workerImage,
   proxy: proxyImage,
   context: root,
-  say: (line) => console.log(line),
+  say,
 });
 
 const probeScript = `
@@ -249,6 +257,7 @@ try {
       {
         const started = h.start(repoSource(id || undefined, () => text(run('git', ['remote', 'get-url', 'origin'], { quiet: true }))),
           { from: values.from, base: values.base, name: values.name });
+        activity?.done(0);
         if (!values.detach) h.attach(started);
       }
       break;
@@ -296,11 +305,20 @@ try {
         gateway: () => control.status(),
         sessions: (change) => h.sessions(change),
         transcript: (change, session) => h.transcript(change, session),
-        spawn: (argv, output, exit) => {
+        activities: () => activities(home),
+        alive: (pid) => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        spawn: (argv, output) => {
           const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), ...argv], { stdio: ['ignore', 'pipe', 'pipe'] });
           child.stdout.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));
           child.stderr.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));
-          child.on('close', exit);
+          return child.pid;
         },
       });
       createServer((request, response) => {
@@ -324,6 +342,9 @@ try {
       process.exitCode = 2;
   }
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error);
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(message);
+  activity?.say(message);
   process.exitCode = 1;
 }
+activity?.done(Number(process.exitCode ?? 0));

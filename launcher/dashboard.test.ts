@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { Activity } from './activity.ts';
 import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './harness.ts';
 
@@ -7,9 +8,9 @@ const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', devSkills: 
 const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true };
 const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false };
 
-const board = (script: { chunks: string[]; exit?: number } = { chunks: ['ok\n'], exit: 0 }) => {
+const board = (runs: Activity[] = [], live: number[] = []) => {
   const spawned: string[][] = [];
-  let clock = 0;
+  const clock = 20_000;
   const control = dashboard({
     token: 'secret',
     port: 7777,
@@ -18,13 +19,12 @@ const board = (script: { chunks: string[]; exit?: number } = { chunks: ['ok\n'],
     sessions: (id) => (id === running.id ? ['sessions/--work--/2026_abc.jsonl'] : []),
     transcript: () => Buffer.from('<html>transcript</html>'),
     now: () => clock,
-    spawn: (argv, output, exit) => {
+    activities: () => runs,
+    alive: (pid) => live.includes(pid),
+    spawn: (argv, output) => {
       spawned.push(argv);
-      for (const chunk of script.chunks) {
-        clock += 4000;
-        output(chunk);
-      }
-      if (script.exit !== undefined) exit(script.exit);
+      output('ok\n');
+      return 42;
     },
   });
   const ask = (method: string, url: string, extra: Partial<Request> = {}) => control.handle({
@@ -68,7 +68,7 @@ describe('dashboard', () => {
     assert.doesNotMatch(finishedRow, /value="refresh"/);
   });
 
-  it('runs an action through the CLI and lists its output', async () => {
+  it('runs an action through the CLI, sending the branch it was given', async () => {
     const { ask, spawned } = board();
     const answer = await ask('POST', '/action', {
       headers: { origin: 'http://127.0.0.1:7777' },
@@ -76,23 +76,32 @@ describe('dashboard', () => {
     });
     assert.equal(answer.status, 303);
     assert.deepEqual(spawned, [['ship', 'warp/hopeful-otter', '--branch=274-fix']]);
-    assert.match(String((await ask('GET', '/')).body), /harness ship warp\/hopeful-otter --branch=274-fix: done/);
   });
 
-  it('shows the steps an action reports, with how long each took', async () => {
-    const { ask } = board({ chunks: ['… fetching the mirror of warp\n… starting wor', 'ker\nnoise\n… omp 19.6.1\n'] });
-    await ask('POST', '/action', { body: form({ token: 'secret', change: running.id, action: 'refresh' }) });
-    const body = String((await ask('GET', '/')).body);
+  it('lists every recorded run with its steps and how long each took, refreshing quickly while one runs', async () => {
+    const start: Activity = { file: 'f', argv: ['start'], pid: 7, started: 0, lines: [
+      { at: 1000, text: '… fetching the mirror of warp' },
+      { at: 5000, text: '… starting worker' },
+      { at: 6000, text: '… omp 19.6.1' },
+    ] };
+    const body = String((await board([start], [7]).ask('GET', '/')).body);
+    assert.match(body, /harness start: running/);
     assert.match(body, /✓ fetching the mirror of warp <small>4s<\/small>/);
-    assert.match(body, /✓ starting worker <small>0s<\/small>/);
-    assert.match(body, /⏳ omp 19\.6\.1/);
-    assert.match(body, /http-equiv="refresh"/);
+    assert.match(body, /✓ starting worker <small>1s<\/small>/);
+    assert.match(body, /⏳ omp 19\.6\.1 <small>14s<\/small>/);
+    assert.match(body, /http-equiv="refresh" content="3"/);
   });
 
-  it('marks the step an action failed on', async () => {
-    const { ask } = board({ chunks: ['… resolving versions\n', 'npm error\n'], exit: 1 });
-    await ask('POST', '/action', { body: form({ token: 'secret', change: running.id, action: 'refresh' }) });
-    assert.match(String((await ask('GET', '/')).body), /✗ resolving versions/);
+  it('marks the step a run failed on, and a run whose process went away as stopped', async () => {
+    const failed: Activity = { file: 'f', argv: ['refresh', 'a'], pid: 8, started: 0, exit: 1,
+      lines: [{ at: 1000, text: '… resolving versions' }, { at: 3000, text: 'npm error' }] };
+    const gone: Activity = { file: 'g', argv: ['start'], pid: 9, started: 0, lines: [{ at: 1000, text: '… cloning' }] };
+    const body = String((await board([failed, gone]).ask('GET', '/')).body);
+    assert.match(body, /harness refresh a: failed \(1\)/);
+    assert.match(body, /✗ resolving versions <small>2s<\/small>/);
+    assert.match(body, /npm error/);
+    assert.match(body, /harness start: stopped/);
+    assert.match(body, /http-equiv="refresh" content="15"/);
   });
 
   it('refuses an action from another site or without the page token', async () => {
