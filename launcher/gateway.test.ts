@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { gatewayControl, type Host } from './gateway.ts';
 import type { GatewaySpec, Runtime } from './runtime.ts';
 
-const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAnswers?: boolean } = {}) => {
+const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAnswers?: boolean; proxy?: 'kept' | 'replaced' } = {}) => {
   const home = mkdtempSync(join(tmpdir(), 'harness-gateway-'));
   const said: string[] = [];
   const brokers = new Set<number>();
@@ -14,6 +14,10 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
   const started: GatewaySpec[] = [];
   const installs: string[][] = [];
   const containers = new Map<string, string>();
+  const labels = new Map<string, string>();
+  const built: string[] = [];
+  const images = new Set(['harness-proxy:p1']);
+  const versions = { omp: '19.6.1', bun: '1.4.5' };
   let nextPid = 500;
   const host: Host = {
     spawnBroker: () => {
@@ -33,11 +37,20 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
     user: '501:20',
   };
   const runtime = {
-    ensureProxy() {},
+    ensureImage(image: { ref: string }) {
+      if (images.has(image.ref)) return false;
+      images.add(image.ref);
+      built.push(image.ref);
+      return true;
+    },
+    ensureProxy: () => options.proxy ?? 'kept',
+    label: (container: string) => labels.get(container),
+    imageId: (ref: string) => `id-of-${ref}`,
     installTools: (_image: string, argv: string[]) => installs.push(argv),
     startGateway(spec: GatewaySpec) {
       started.push(spec);
       containers.set('harness-gateway', 'running');
+      labels.set('harness-gateway', spec.version);
     },
     state: (container: string) => containers.get(container),
     exec() {
@@ -47,12 +60,14 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
     remove: (container: string) => containers.delete(container),
   } as unknown as Runtime;
   const control = gatewayControl({
-    home, runtime, host, hostName: 'host.lima.internal', workerImage: 'worker', proxyImage: 'proxy',
-    versions: () => ({ omp: '19.6.1', bun: '1.4.5' }),
+    home, runtime, host, hostName: 'host.lima.internal', context: '/snippets',
+    worker: { name: 'harness-worker', ref: 'harness-worker:w1', containerfile: 'w' },
+    proxy: { name: 'harness-proxy', ref: 'harness-proxy:p1', containerfile: 'p' },
+    versions: () => ({ ...versions }),
     say: (line) => said.push(line),
     wait: async () => {},
   });
-  return { home, said, brokers, stopped, started, installs, containers, control };
+  return { home, said, brokers, stopped, started, installs, containers, built, versions, control };
 };
 
 describe('gateway up', () => {
@@ -136,5 +151,37 @@ describe('gateway status', () => {
     const [broker, gateway] = await control.status();
     assert.match(broker ?? '', /^broker running, pid 501/);
     assert.equal(gateway, 'gateway harness-gateway running');
+  });
+});
+
+describe('gateway catch-up', () => {
+  it('builds an image that is missing, and says so', async () => {
+    const { control, built, said } = machine();
+    await control.up();
+    assert.deepEqual(built, ['harness-worker:w1']);
+    assert.ok(said.includes('built harness-worker:w1'));
+  });
+
+  it('replaces a gateway started on another omp, and leaves a current one', async () => {
+    const { control, started, versions, said } = machine();
+    await control.up();
+    await control.catchUp();
+    assert.equal(started.length, 1);
+    versions.omp = '19.7.0';
+    await control.catchUp();
+    assert.equal(started.length, 2);
+    assert.match(said.join('\n'), /replacing harness-gateway: it ran an older image or omp/);
+  });
+
+  it('starts no gateway that was not running', async () => {
+    const { control, started } = machine();
+    await control.catchUp();
+    assert.equal(started.length, 0);
+  });
+
+  it('says when it replaced an out-of-date proxy', async () => {
+    const { control, said } = machine({ proxy: 'replaced' });
+    await control.catchUp();
+    assert.ok(said.includes('harness-proxy replaced: it ran an older image'));
   });
 });

@@ -32,7 +32,9 @@ What moves faster arrives when a worker starts:
 
 `refresh` brings a running worker to the versions `tools.json` resolves to now. The checkout, its uncommitted edits and
 the token stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on; omp
-migrates older session files forward. A turn in progress is cut off, so refresh between turns.
+migrates older session files forward. A turn in progress is cut off, so refresh between turns. A worker started on an
+older worker image moves to the current one: its container is replaced, while its checkout volume and `~/.omp` (token,
+sessions, lessons) come along.
 
 ## Setup
 
@@ -44,9 +46,18 @@ colima start --runtime docker
 ```
 
 ```sh
-./do harness-setup                      # builds harness-worker and harness-proxy, links harness into ~/.local/bin
-harness gateway up                      # starts the broker on the host and the gateway container
+./do harness-setup                      # once: links harness into ~/.local/bin, starts an empty client list
+harness gateway up                      # builds the images, starts the broker on the host and the gateway container
 ```
+
+## Staying current
+
+Each image is tagged with a hash of the files it is built from, such as `harness-worker:3f2a9c1e0b7d`, so the
+launcher knows which image its own code expects. `gateway up`, `start` and `dashboard` build an image that is missing
+and replace a proxy or gateway container that runs an older image, or a gateway on another omp, and say what they did.
+Running workers are left alone: `harness list` and the dashboard mark one on an older image, and `refresh` moves it.
+
+`harness upgrade` pulls this checkout of snippets (fast-forward only) and then does the same catch-up.
 
 The broker stays on the host because it holds your provider accounts, and its OAuth refreshes write to your own
 `~/.omp`. `gateway up` starts it in the background, records its pid in `~/.harness/broker.pid` and logs to

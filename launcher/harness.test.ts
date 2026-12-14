@@ -33,7 +33,9 @@ const origin = (root: string): string => {
   return bare;
 };
 
-type LocalRuntime = Runtime & { containers: Map<string, string>; installs: string[][]; sessions: string[][]; gateway: string };
+type LocalRuntime = Runtime & {
+  containers: Map<string, string>; installs: string[][]; sessions: string[][]; gateway: string; image: string;
+};
 
 const localRuntime = (root: string): LocalRuntime => {
   const containers = new Map<string, string>();
@@ -64,7 +66,7 @@ const localRuntime = (root: string): LocalRuntime => {
     installs: [] as string[][],
     sessions,
     gateway: 'running',
-    ensureProxy() {},
+    ensureProxy: () => 'kept' as const,
     startGateway() {},
     state(container) {
       return container === 'harness-gateway' ? this.gateway : containers.has(container) ? 'running' : undefined;
@@ -84,15 +86,20 @@ const localRuntime = (root: string): LocalRuntime => {
       }
     },
     attach() {},
-    remove(container) {
+    remove(container, options = {}) {
       const dir = containers.get(container);
-      if (dir) rmSync(dir, { recursive: true, force: true });
+      if (dir) rmSync(options.keepVolume ? join(dir, 'home') : dir, { recursive: true, force: true });
       containers.delete(container);
     },
     list() {
       return [...containers.keys()].map((name) => ({ change: name, state: 'running' }));
     },
-    imageId: () => 'sha256:image',
+    image: 'sha256:image',
+    imageId() {
+      return this.image;
+    },
+    ensureImage: () => false,
+    label: () => undefined,
   };
 };
 
@@ -409,5 +416,23 @@ describe('workers', () => {
     assert.equal(worker?.id, 'repo/a');
     assert.equal(worker?.tools.omp, '19.5.0');
     assert.deepEqual(h.sessions('a'), ['sessions/--work--/2026_abc.jsonl']);
+  });
+});
+
+describe('refresh onto a new image', () => {
+  it('flags a worker on an old image, and refresh moves it with its checkout and omp state', () => {
+    const { h, remote, runtime, commit, work, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    const container = runtime.containers.get('harness-repo-a') ?? '';
+    writeFileSync(join(container, 'home/.omp/agent/note'), 'kept');
+    runtime.image = 'sha256:newer';
+    assert.match(h.list()[0] ?? '', /old image/);
+    h.refresh('a');
+    assert.equal(readFileSync(join(work('a'), 'notes.md'), 'utf8'), 'two\n');
+    assert.equal(readFileSync(join(container, 'home/.omp/agent/note'), 'utf8'), 'kept');
+    assert.match(readFileSync(join(container, 'home/.omp/agent/models.yml'), 'utf8'), /apiKey/);
+    assert.equal(JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8')).image, 'sha256:newer');
+    assert.doesNotMatch(h.list()[0] ?? '', /old image/);
   });
 });

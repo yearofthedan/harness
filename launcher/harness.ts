@@ -34,7 +34,9 @@ type RunRecord = {
   bundleSha256?: string;
 };
 
-export type Worker = { id: string; state: string; age?: string; base: string; tools: Tools; toolHistory: Tools[] };
+export type Worker = {
+  id: string; state: string; age?: string; base: string; tools: Tools; toolHistory: Tools[]; oldImage: boolean;
+};
 
 type Verification = { candidate: string; main: string; image: string; passed: boolean };
 
@@ -149,14 +151,26 @@ export const harness = (setup: Setup) => {
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
 
+  const currentImage = () => {
+    try {
+      return runtime.imageId(setup.workerImage);
+    } catch {
+      return undefined;
+    }
+  };
+
+  const workerMounts = [`${toolsVolume}:/opt/tools:ro`, pnpmStore];
+
   const workers = (): Worker[] => {
+    const image = currentImage();
     const containers = new Map(runtime.list().map((container) => [container.change, container]));
     return changes().sort((a, b) => `${a.repo}/${a.change}`.localeCompare(`${b.repo}/${b.change}`)).map(({ repo, change }) => {
       const record: RunRecord = JSON.parse(readFileSync(join(runDir(repo, change), 'run.json'), 'utf8'));
       const id = `${repo}/${change}`;
       const container = containers.get(id);
       const state = record.state === 'running' ? (container?.state ?? 'missing') : record.state;
-      return { id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory };
+      const oldImage = record.state === 'running' && image !== undefined && record.image !== image;
+      return { id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory, oldImage };
     });
   };
 
@@ -289,7 +303,7 @@ export const harness = (setup: Setup) => {
         const token = admit(clients, container, setup.models);
         admitted = true;
         runtime.ensureProxy(setup.proxyImage);
-        runtime.startWorker(container, id, setup.workerImage, [`${toolsVolume}:/opt/tools:ro`, pnpmStore]);
+        runtime.startWorker(container, id, setup.workerImage, workerMounts);
         runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
         deliver(container, tools, session);
@@ -312,9 +326,17 @@ export const harness = (setup: Setup) => {
     refresh(id: string) {
       const { record, save, container } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker refreshes`);
+      const image = runtime.imageId(setup.workerImage);
+      if (image !== record.image) {
+        const omp = runtime.exec(container, ['sh', '-c', 'tar -c -C "$HOME" .omp']);
+        runtime.remove(container, { keepVolume: true });
+        runtime.startWorker(container, `${record.repo}/${record.change}`, setup.workerImage, workerMounts);
+        runtime.exec(container, ['sh', '-c', 'tar -x -C "$HOME"'], omp);
+        say(`${id} moved to the current worker image; its checkout and omp sessions came along`);
+      }
       const tools = setup.tools();
       deliver(container, tools, record.session);
-      save({ ...record, tools, toolHistory: [...record.toolHistory, tools] });
+      save({ ...record, image, tools, toolHistory: [...record.toolHistory, tools] });
       say(`${id} now runs ${summary(tools)}`);
     },
 
@@ -323,7 +345,8 @@ export const harness = (setup: Setup) => {
     },
 
     list(): string[] {
-      return workers().map(({ id, state, base }) => `${id}\t${state}\t${base.slice(0, 7)}`);
+      return workers().map(({ id, state, base, oldImage }) =>
+        `${id}\t${state}${oldImage ? ' (old image: harness refresh moves it)' : ''}\t${base.slice(0, 7)}`);
     },
 
     workers,

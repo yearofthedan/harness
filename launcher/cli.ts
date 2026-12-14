@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { harness, type Plugin, repoSource, type Tools } from './harness.ts';
 import { dashboard } from './dashboard.ts';
 import { doctor, type Probes } from './doctor.ts';
+import { image } from './images.ts';
 import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
 import { run, text } from './shell.ts';
@@ -21,6 +22,7 @@ const usage = `usage: harness <command> [arguments] [options]
   refresh <repo>/<change>
   list
   gateway up|down|status
+  upgrade                                     pull snippets, then bring images, proxy and gateway up to date
   doctor
   finish <repo>/<change> [--yes]
   verify <repo>/<change>
@@ -65,6 +67,9 @@ const [command, id = ''] = positionals;
 
 process.env.COPYFILE_DISABLE = '1';
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
+const root = join(import.meta.dirname, '..', '..');
+const workerImage = image(root, 'worker');
+const proxyImage = image(root, 'proxy');
 const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
 const sources: Record<Plugin, { url: string; paths: string[] }> = {
   ponytail: { url: 'https://github.com/DietrichGebert/ponytail', paths: [] },
@@ -96,8 +101,8 @@ const h = harness({
   runtime: docker(run),
   home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
-  workerImage: 'harness-worker',
-  proxyImage: 'harness-proxy',
+  workerImage: workerImage.ref,
+  proxyImage: proxyImage.ref,
   confirm,
   say: (line) => console.log(line),
 });
@@ -167,8 +172,9 @@ const control = gatewayControl({
   host,
   versions: () => ({ omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp), bun: npmVersion('bun', wanted.bun) }),
   hostName: process.env.HARNESS_HOST ?? 'host.lima.internal',
-  workerImage: 'harness-worker',
-  proxyImage: 'harness-proxy',
+  worker: workerImage,
+  proxy: proxyImage,
+  context: root,
   say: (line) => console.log(line),
 });
 
@@ -186,9 +192,9 @@ console.log(JSON.stringify({
 const probes: Probes = {
   node: process.versions.node,
   docker: () => dockerProblem(run),
-  missingImages: () => ['harness-worker', 'harness-proxy'].filter((image) => {
+  missingImages: () => [workerImage.ref, proxyImage.ref].filter((ref) => {
     try {
-      run('docker', ['image', 'inspect', image], { quiet: true });
+      run('docker', ['image', 'inspect', ref], { quiet: true });
       return false;
     } catch {
       return true;
@@ -214,23 +220,32 @@ const probes: Probes = {
   },
   proxy: () => {
     try {
-      docker(run).ensureProxy('harness-proxy');
+      docker(run).ensureProxy(proxyImage.ref);
       return undefined;
     } catch (error) {
       return `harness-proxy did not start: ${error instanceof Error ? error.message : error}`;
     }
   },
   fromWorker: () => JSON.parse(text(run('docker', ['run', '--rm', '--network', network, ...confined,
-    'harness-worker', 'node', '--input-type=module', '-e', probeScript]))),
+    workerImage.ref, 'node', '--input-type=module', '-e', probeScript]))),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'ship', 'gateway', 'dashboard'];
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
   if (problem) throw new Error(`${problem}. Then harness doctor checks the rest of the setup.`);
   switch (command) {
+    case 'upgrade':
+      run('git', ['-C', root, 'pull', '--ff-only'], { terminal: true });
+      run(process.execPath, [join(import.meta.dirname, 'cli.ts'), 'catch-up'], { terminal: true });
+      break;
+    case 'catch-up':
+      await control.catchUp();
+      for (const line of h.list().filter((entry) => entry.includes('old image'))) console.log(line);
+      break;
     case 'start':
+      await control.catchUp();
       {
         const started = h.start(repoSource(id || undefined, () => text(run('git', ['remote', 'get-url', 'origin'], { quiet: true }))),
           { from: values.from, base: values.base, name: values.name });
@@ -271,6 +286,7 @@ try {
       if (!h.ship(id, { branch: values.branch })) process.exitCode = 1;
       break;
     case 'dashboard': {
+      await control.catchUp();
       const port = Number(values.port ?? 7777);
       const token = randomBytes(24).toString('base64url');
       const board = dashboard({

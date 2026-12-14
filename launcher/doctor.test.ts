@@ -52,9 +52,9 @@ describe('doctor', () => {
     assert.equal(probed, false);
   });
 
-  it('sends missing images to harness-setup', async () => {
+  it('sends missing images to harness gateway up', async () => {
     assert.deepEqual(await failures({ ...healthy(), missingImages: () => ['harness-proxy'] }),
-      ['images not built: harness-proxy. Run: ./do harness-setup']);
+      ['images not built: harness-proxy. Run: harness gateway up']);
   });
 
   it('fails when a worker cannot reach the registry or the gateway', async () => {

@@ -20,12 +20,10 @@ const machine = (docker: 'running' | 'stopped' | 'missing') => {
 };
 
 describe('harness-setup', () => {
-  it('builds both images, starts an empty client list and links harness', () => {
+  it('starts an empty client list and links harness, leaving images to harness gateway up', () => {
     const { status, dir, calls } = machine('running');
     assert.equal(status, 0);
-    const builds = calls.filter((call) => call.startsWith('build'));
-    assert.match(builds[0] ?? '', /-t harness-worker/);
-    assert.match(builds[1] ?? '', /-t harness-proxy/);
+    assert.equal(calls.some((call) => call.startsWith('build')), false);
     assert.equal(readFileSync(join(dir, 'home/gateway/clients.json'), 'utf8'), '{}\n');
     assert.match(readlinkSync(join(dir, 'bin/harness')), /harness\/launcher\/harness$/);
   });

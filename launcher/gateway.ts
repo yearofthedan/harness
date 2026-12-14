@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gateway as container, type Runtime, toolsVolume } from './runtime.ts';
+import type { Image } from './images.ts';
+import { gateway as container, type Runtime, toolsVolume, versionLabel } from './runtime.ts';
 
 export const brokerPort = 8765;
 export const gatewayPort = 4000;
@@ -22,8 +23,9 @@ export type GatewaySetup = {
   host: Host;
   versions: () => { omp: string; bun: string };
   hostName: string;
-  workerImage: string;
-  proxyImage: string;
+  worker: Image;
+  proxy: Image;
+  context: string;
   say: (line: string) => void;
   wait?: (ms: number) => Promise<void>;
 };
@@ -84,15 +86,24 @@ export const gatewayControl = (setup: GatewaySetup) => {
     say(`broker running, pid ${pid}, log ${log}`);
   };
 
-  const startGateway = async () => {
-    if (runtime.state(container) === 'running') return say(`gateway already running as ${container}`);
-    runtime.remove(container);
-    runtime.ensureProxy(setup.proxyImage);
+  const catchUp = async (startMissing: boolean) => {
+    for (const image of [setup.worker, setup.proxy]) {
+      if (runtime.ensureImage(image, setup.context)) say(`built ${image.ref}`);
+    }
+    if (runtime.ensureProxy(setup.proxy.ref) === 'replaced') say('harness-proxy replaced: it ran an older image');
     const { omp, bun } = setup.versions();
-    runtime.installTools(setup.workerImage, ['harness-tools', bun, omp]);
+    const version = `${runtime.imageId(setup.worker.ref)} omp-${omp}-bun-${bun}`;
+    const state = runtime.state(container);
+    if (state === 'running' && runtime.label(container, versionLabel) === version) return false;
+    if (state === undefined && !startMissing) return false;
+    if (state === 'running') say(`replacing ${container}: it ran an older image or omp`);
+    else if (state !== undefined) say(`replacing ${container}, which was ${state}`);
+    runtime.remove(container);
+    runtime.installTools(setup.worker.ref, ['harness-tools', bun, omp]);
     runtime.startGateway({
-      image: setup.workerImage,
+      image: setup.worker.ref,
       user: host.user,
+      version,
       env: {
         HOME: '/tmp',
         OMP_AUTH_BROKER_URL: `http://${setup.hostName}:${brokerPort}`,
@@ -106,6 +117,7 @@ export const gatewayControl = (setup: GatewaySetup) => {
       throw new Error(`the gateway did not answer within 30 seconds; docker logs ${container} shows why`);
     }
     say(`gateway running as ${container} on the harness network, omp ${omp}`);
+    return true;
   };
 
   return {
@@ -114,7 +126,11 @@ export const gatewayControl = (setup: GatewaySetup) => {
 
     async up() {
       await startBroker();
-      await startGateway();
+      if (!await catchUp(true)) say(`gateway already running as ${container}`);
+    },
+
+    async catchUp() {
+      await catchUp(false);
     },
 
     async down() {

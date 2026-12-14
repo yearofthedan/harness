@@ -1,3 +1,4 @@
+import type { Image } from './images.ts';
 import { type Run, text } from './shell.ts';
 
 export const network = 'harness';
@@ -9,10 +10,15 @@ const label = 'harness.change';
 
 export type Container = { change: string; state: string; age?: string };
 
-export type GatewaySpec = { image: string; argv: string[]; env: Record<string, string>; mounts: string[]; user: string };
+export type GatewaySpec = {
+  image: string; argv: string[]; env: Record<string, string>; mounts: string[]; user: string; version: string;
+};
+export const versionLabel = 'harness.version';
 
 export type Runtime = {
-  ensureProxy(image: string): void;
+  ensureImage(image: Image, context: string): boolean;
+  ensureProxy(image: string): 'kept' | 'started' | 'replaced';
+  label(container: string, key: string): string | undefined;
   startGateway(spec: GatewaySpec): void;
   state(container: string): string | undefined;
   installTools(image: string, argv: string[]): void;
@@ -21,7 +27,7 @@ export type Runtime = {
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
   passes(container: string, argv: string[]): boolean;
   attach(container: string): void;
-  remove(container: string): void;
+  remove(container: string, options?: { keepVolume?: boolean }): void;
   list(): Container[];
   imageId(image: string): string;
 };
@@ -51,18 +57,39 @@ export const dockerProblem = (run: Run): string | undefined => {
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
 
 export const docker = (run: Run): Runtime => ({
+  ensureImage(image, context) {
+    try {
+      run('docker', ['image', 'inspect', image.ref], { quiet: true });
+      return false;
+    } catch {
+      run('docker', ['build', '-f', image.containerfile, '-t', image.ref, '-t', image.name, context], { terminal: true });
+      return true;
+    }
+  },
   ensureProxy(image) {
     if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);
+    let outcome: 'started' | 'replaced' = 'started';
     if (exists(run, 'container', proxy)) {
       const running = text(run('docker', ['container', 'inspect', '--format', '{{.Image}}', proxy]));
-      if (running === text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]))) return;
+      if (running === text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]))) return 'kept';
       run('docker', ['rm', '-f', proxy], { quiet: true });
+      outcome = 'replaced';
     }
     run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
     run('docker', ['network', 'connect', network, proxy]);
+    return outcome;
   },
-  startGateway({ image, argv, env, mounts, user }) {
+  label(container, key) {
+    try {
+      const value = text(run('docker', ['container', 'inspect', '--format', `{{index .Config.Labels "${key}"}}`, container], { quiet: true }));
+      return value === '' || value === '<no value>' ? undefined : value;
+    } catch {
+      return undefined;
+    }
+  },
+  startGateway({ image, argv, env, mounts, user, version }) {
     run('docker', ['run', '-d', '--name', gateway, '--restart', 'unless-stopped', '--user', user, ...confined,
+      '--label', `${versionLabel}=${version}`,
       ...Object.keys(env).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv],
     { env: { ...process.env, ...env } });
     run('docker', ['network', 'connect', network, gateway]);
@@ -100,8 +127,9 @@ export const docker = (run: Run): Runtime => ({
   attach(container) {
     run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
   },
-  remove(container) {
+  remove(container, options = {}) {
     run('docker', ['rm', '-f', container], { quiet: true });
+    if (options.keepVolume) return;
     try {
       run('docker', ['volume', 'rm', container], { quiet: true });
     } catch {

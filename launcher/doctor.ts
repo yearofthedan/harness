@@ -38,8 +38,8 @@ export const doctor = async (probe: Probes): Promise<Line[]> => {
   if (docker) return [...lines, fail(docker)];
   lines.push(ok('docker CLI reaches a container runtime'));
   const missing = probe.missingImages();
-  if (missing.length > 0) return [...lines, fail(`images not built: ${missing.join(', ')}. Run: ./do harness-setup`)];
-  lines.push(ok('images harness-worker and harness-proxy built'));
+  if (missing.length > 0) return [...lines, fail(`images not built: ${missing.join(', ')}. Run: harness gateway up`)];
+  lines.push(ok('harness-worker and harness-proxy images built for this checkout'));
   const proxy = probe.proxy();
   if (proxy) return [...lines, fail(proxy)];
   lines.push(ok('harness-proxy running on the harness network'));
@@ -51,11 +51,11 @@ export const doctor = async (probe: Probes): Promise<Line[]> => {
   lines.push(typeof reach.registry === 'number' && reach.registry < 500
     ? ok('from a worker: registry.npmjs.org through the proxy')
     : fail(`from a worker: registry.npmjs.org unreachable through the proxy (${reach.registry}). `
-      + 'A worker image built before the harness changed misses its proxy settings: ./do harness-setup'));
+      + 'A worker image built before the harness changed misses its proxy settings: harness gateway up'));
   lines.push(typeof reach.gateway === 'number'
     ? ok(`from a worker: gateway at harness-gateway:${gatewayPort}`)
     : fail(`from a worker: gateway unreachable at harness-gateway:${gatewayPort} (${reach.gateway}). `
-      + 'A worker image built before the gateway moved into a container sends it to the proxy: ./do harness-setup'));
+      + 'A worker image built before the gateway moved into a container sends it to the proxy: harness gateway up'));
   lines.push(typeof reach.outside === 'number'
     ? fail(`from a worker: example.com answered ${reach.outside}; the proxy allowlist is not holding`)
     : ok('from a worker: example.com blocked'));
