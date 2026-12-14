@@ -73,7 +73,12 @@ harness finish hopeful-otter            # refuses uncommitted work; exports, the
 harness verify hopeful-otter            # fresh runner: rebase onto current main, then ./do check
 harness publish hopeful-otter           # pushes the verified commit to main
 harness publish hopeful-otter --branch 274-fix-export-surface   # or to a branch of that name
+harness ship hopeful-otter [--branch <name>]                    # finish, verify and publish in one go
 ```
+
+`ship` stops at the first step that fails. It exports the change without retiring the worker, and retires it only once
+the check passes, so a failing check leaves the worker running for its agent to fix; ship it again after. It asks
+nothing, so the separate commands are for when you want to look between steps.
 
 `start` takes the repo from the checkout it runs in, and its `origin` is where the first start clones the mirror from.
 Outside a checkout, name the repo: `harness start warp` for one already mirrored, `harness start yearofthedan/warp` to

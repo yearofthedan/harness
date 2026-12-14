@@ -22,6 +22,7 @@ const usage = `usage: harness <command> [arguments] [options]
   finish <repo>/<change> [--yes]
   verify <repo>/<change>
   publish <repo>/<change> [--branch <name>]
+  ship <repo>/<change> [--branch <name>]      finish, verify and publish, stopping at the first failure
 
 A change is <repo>/<change>, or just <change> when no other repo has one of that name.`;
 
@@ -205,7 +206,7 @@ const probes: Probes = {
     'harness-worker', 'node', '--input-type=module', '-e', probeScript]))),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'gateway'];
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'ship', 'gateway'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
@@ -248,6 +249,9 @@ try {
       if (lines.some((line) => !line.ok)) process.exitCode = 1;
       break;
     }
+    case 'ship':
+      if (!h.ship(id, { branch: values.branch })) process.exitCode = 1;
+      break;
     case 'publish':
       h.publish(id, { branch: values.branch });
       break;

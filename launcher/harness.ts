@@ -147,6 +147,102 @@ export const harness = (setup: Setup) => {
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
 
+  const exportChange = (id: string): string => {
+    const { record, dir, container, mirror } = load(id);
+    const inWorker = (argv: string[]) => runtime.exec(container, argv);
+    const dirty = text(inWorker(['git', '-C', '/work', 'status', '--porcelain']));
+    if (dirty !== '') throw new Error(`${id} has uncommitted changes; commit or drop them first:\n${dirty}`);
+    const range = `${record.base}..HEAD`;
+    const commits = text(inWorker(['git', '-C', '/work', 'log', '--oneline', range]));
+    if (commits === '') throw new Error(`${id} has no commits since ${record.base.slice(0, 7)}`);
+    const bundle = inWorker(['git', '-C', '/work', 'bundle', 'create', '-', range]);
+    writeFileSync(join(dir, 'change.bundle'), bundle);
+    git(['-C', mirror, 'bundle', 'verify', '--quiet', join(dir, 'change.bundle')]);
+    writeFileSync(join(dir, 'change.patch'), inWorker(['git', '-C', '/work', 'format-patch', '--stdout', range]));
+    const agent = inWorker(['sh', '-c', workerAgentFiles]);
+    if (agent.length > 0) writeFileSync(join(dir, 'agent.tar'), agent);
+    const digest = sha256(bundle.toString('latin1'));
+    say(commits);
+    say(`change.bundle sha256 ${digest}`);
+    return digest;
+  };
+
+  const retire = (id: string, digest: string) => {
+    const { record, save, container } = load(id);
+    revoke(clients, container);
+    runtime.remove(container);
+    save({ ...record, state: 'finished', bundleSha256: digest });
+    say(`${id} retired`);
+  };
+
+  const verifyChange = (id: string): boolean => {
+    const { record, dir, mirror } = load(id);
+    fetchMirror(record.repo);
+    const main = git(['-C', mirror, 'rev-parse', 'main']);
+    const checkout = scratch('verify');
+    const runner = `harness-verify-${record.repo}-${record.change}`;
+    try {
+      git(['clone', '--quiet', mirror, checkout]);
+      git(['-C', checkout, 'fetch', '--quiet', join(dir, 'change.bundle'), 'HEAD']);
+      git(['-C', checkout, 'switch', '--quiet', '-c', 'candidate', 'FETCH_HEAD']);
+      try {
+        git(['-C', checkout, 'rebase', '--quiet', 'main'], true);
+      } catch {
+        throw new Error(`${id} does not rebase cleanly onto main ${main.slice(0, 7)}; start a new change from main`);
+      }
+      const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
+      git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
+      runtime.startRunner(runner, setup.workerImage, [pnpmStore]);
+      runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
+      const passed = runtime.passes(runner, ['harness-verify']);
+      const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };
+      writeFileSync(join(dir, `verify-${main}.json`), `${JSON.stringify(verification, null, 2)}\n`);
+      say(`${id} ${passed ? 'passed' : 'failed'} as ${candidate.slice(0, 7)} on main ${main.slice(0, 7)}`);
+      return passed;
+    } finally {
+      runtime.remove(runner);
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  };
+
+  const checkBranch = (branch?: string) => {
+    if (branch === undefined) return;
+    try {
+      git(['check-ref-format', '--branch', branch], true);
+    } catch {
+      throw new Error(`${branch} is not a branch name`);
+    }
+  };
+
+  const publish = (id: string, options: { branch?: string } = {}) => {
+    const { record, save, dir, mirror } = load(id);
+    fetchMirror(record.repo);
+    const main = git(['-C', mirror, 'rev-parse', 'main']);
+    const file = join(dir, `verify-${main}.json`);
+    const verification: Verification | undefined = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+    if (!verification?.passed) {
+      throw new Error(`${id} has no passing verification on main ${main.slice(0, 7)}; run harness verify ${id}`);
+    }
+    const ref = `refs/harness/${record.change}`;
+    git(['-C', mirror, 'fetch', '--quiet', join(dir, `candidate-${main}.bundle`), `+candidate:${ref}`]);
+    if (git(['-C', mirror, 'rev-parse', ref]) !== verification.candidate) {
+      throw new Error(`${id}'s candidate bundle is not the verified commit ${verification.candidate.slice(0, 7)}`);
+    }
+    checkBranch(options.branch);
+    const target = options.branch ? `refs/heads/${options.branch}` : 'refs/heads/main';
+    const url = git(['-C', mirror, 'config', 'remote.origin.url']);
+    try {
+      git(['-C', mirror, 'push', '--quiet', url, `${verification.candidate}:${target}`]);
+    } catch {
+      throw new Error(options.branch
+        ? `${url} refused the push to ${options.branch}; git's message above says why`
+        : `${url} refused the push to main; git's message above says why. A repo that takes changes only by pull `
+          + `request refuses it: harness publish ${id} --branch <name> pushes to a branch instead`);
+    }
+    save({ ...record, state: 'published' });
+    say(`${id} published ${verification.candidate.slice(0, 7)} to ${target.replace('refs/heads/', '')}`);
+  };
+
   return {
     start(source: RepoSource, options: { from?: string; base?: string; name?: string } = {}): string {
       const { repo } = source;
@@ -216,97 +312,36 @@ export const harness = (setup: Setup) => {
     },
 
     finish(id: string, options: { yes?: boolean } = {}) {
-      const { record, save, dir, container, mirror } = load(id);
+      const { record, dir } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is already ${record.state}`);
-      const inWorker = (argv: string[]) => runtime.exec(container, argv);
-      const dirty = text(inWorker(['git', '-C', '/work', 'status', '--porcelain']));
-      if (dirty !== '') throw new Error(`${id} has uncommitted changes; commit or drop them first:\n${dirty}`);
-      const range = `${record.base}..HEAD`;
-      const commits = text(inWorker(['git', '-C', '/work', 'log', '--oneline', range]));
-      if (commits === '') throw new Error(`${id} has no commits since ${record.base.slice(0, 7)}`);
-      const bundle = inWorker(['git', '-C', '/work', 'bundle', 'create', '-', range]);
-      writeFileSync(join(dir, 'change.bundle'), bundle);
-      git(['-C', mirror, 'bundle', 'verify', '--quiet', join(dir, 'change.bundle')]);
-      writeFileSync(join(dir, 'change.patch'), inWorker(['git', '-C', '/work', 'format-patch', '--stdout', range]));
-      const agent = inWorker(['sh', '-c', workerAgentFiles]);
-      if (agent.length > 0) writeFileSync(join(dir, 'agent.tar'), agent);
-      const digest = sha256(bundle.toString('latin1'));
-      say(commits);
-      say(`change.bundle sha256 ${digest}`);
+      const digest = exportChange(id);
       if (!options.yes && !setup.confirm(`Retire ${id}? Its worker and token are deleted.`)) {
         say(`${id} kept running; its export is in ${dir}`);
         return;
       }
-      revoke(clients, container);
-      runtime.remove(container);
-      save({ ...record, state: 'finished', bundleSha256: digest });
-      say(`${id} retired`);
+      retire(id, digest);
     },
 
     verify(id: string): boolean {
-      const { record, dir, mirror } = load(id);
+      const { record } = load(id);
       if (record.state === 'running') throw new Error(`${id} is still running; harness finish exports it first`);
-      fetchMirror(record.repo);
-      const main = git(['-C', mirror, 'rev-parse', 'main']);
-      const checkout = scratch('verify');
-      const runner = `harness-verify-${record.repo}-${record.change}`;
-      try {
-        git(['clone', '--quiet', mirror, checkout]);
-        git(['-C', checkout, 'fetch', '--quiet', join(dir, 'change.bundle'), 'HEAD']);
-        git(['-C', checkout, 'switch', '--quiet', '-c', 'candidate', 'FETCH_HEAD']);
-        try {
-          git(['-C', checkout, 'rebase', '--quiet', 'main'], true);
-        } catch {
-          throw new Error(`${id} does not rebase cleanly onto main ${main.slice(0, 7)}; start a new change from main`);
-        }
-        const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
-        git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
-        runtime.startRunner(runner, setup.workerImage, [pnpmStore]);
-        runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
-        const passed = runtime.passes(runner, ['harness-verify']);
-        const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };
-        writeFileSync(join(dir, `verify-${main}.json`), `${JSON.stringify(verification, null, 2)}\n`);
-        say(`${id} ${passed ? 'passed' : 'failed'} as ${candidate.slice(0, 7)} on main ${main.slice(0, 7)}`);
-        return passed;
-      } finally {
-        runtime.remove(runner);
-        rmSync(checkout, { recursive: true, force: true });
-      }
+      return verifyChange(id);
     },
 
-    publish(id: string, options: { branch?: string } = {}) {
-      const { record, save, dir, mirror } = load(id);
-      fetchMirror(record.repo);
-      const main = git(['-C', mirror, 'rev-parse', 'main']);
-      const file = join(dir, `verify-${main}.json`);
-      const verification: Verification | undefined = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
-      if (!verification?.passed) {
-        throw new Error(`${id} has no passing verification on main ${main.slice(0, 7)}; run harness verify ${id}`);
+    publish,
+
+    ship(id: string, options: { branch?: string } = {}): boolean {
+      checkBranch(options.branch);
+      const { record } = load(id);
+      const running = record.state === 'running';
+      const digest = running ? exportChange(id) : undefined;
+      if (!verifyChange(id)) {
+        say(running ? `${id} kept running, so its agent can fix what failed` : `${id} not published`);
+        return false;
       }
-      const ref = `refs/harness/${record.change}`;
-      git(['-C', mirror, 'fetch', '--quiet', join(dir, `candidate-${main}.bundle`), `+candidate:${ref}`]);
-      if (git(['-C', mirror, 'rev-parse', ref]) !== verification.candidate) {
-        throw new Error(`${id}'s candidate bundle is not the verified commit ${verification.candidate.slice(0, 7)}`);
-      }
-      if (options.branch !== undefined) {
-        try {
-          git(['check-ref-format', '--branch', options.branch], true);
-        } catch {
-          throw new Error(`${options.branch} is not a branch name`);
-        }
-      }
-      const target = options.branch ? `refs/heads/${options.branch}` : 'refs/heads/main';
-      const url = git(['-C', mirror, 'config', 'remote.origin.url']);
-      try {
-        git(['-C', mirror, 'push', '--quiet', url, `${verification.candidate}:${target}`]);
-      } catch {
-        throw new Error(options.branch
-          ? `${url} refused the push to ${options.branch}; git's message above says why`
-          : `${url} refused the push to main; git's message above says why. A repo that takes changes only by pull `
-            + `request refuses it: harness publish ${id} --branch <name> pushes to a branch instead`);
-      }
-      save({ ...record, state: 'published' });
-      say(`${id} published ${verification.candidate.slice(0, 7)} to ${target.replace('refs/heads/', '')}`);
+      if (digest !== undefined) retire(id, digest);
+      publish(id, options);
+      return true;
     },
   };
 };

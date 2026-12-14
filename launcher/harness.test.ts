@@ -364,3 +364,36 @@ describe('verify and publish', () => {
     assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
   });
 });
+
+describe('ship', () => {
+  it('exports, verifies, retires and publishes a running change', () => {
+    const { h, remote, commit, clients } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    assert.equal(h.ship('a'), true);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
+    assert.deepEqual(admitted(clients), []);
+    assert.match(h.list()[0] ?? '', /\tpublished\t/);
+  });
+
+  it('keeps the worker and its token running when the check fails, so its agent can fix it', () => {
+    const { h, remote, commit, runtime, clients } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'broken\n');
+    assert.equal(h.ship('a'), false);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
+    assert.ok(runtime.containers.has('harness-repo-a'));
+    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    commit('a', 'fixed\n');
+    assert.equal(h.ship('a', { branch: '274-fix' }), true);
+    assert.equal(git(remote, 'show', '274-fix:notes.md'), 'fixed');
+  });
+
+  it('refuses a bad branch name before it touches the worker', () => {
+    const { h, remote, commit, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    assert.throws(() => h.ship('a', { branch: 'bad..name' }), /not a branch name/);
+    assert.ok(runtime.containers.has('harness-repo-a'));
+  });
+});
