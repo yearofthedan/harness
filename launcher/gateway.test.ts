@@ -106,6 +106,12 @@ describe('gateway down', () => {
     assert.equal(existsSync(join(home, 'broker.pid')), false);
   });
 
+  it('says when neither the gateway nor the broker was running', async () => {
+    const { control, said } = machine();
+    await control.down();
+    assert.deepEqual(said, ['gateway was not running', 'broker was not running']);
+  });
+
   it('forgets a pidfile whose process is gone', async () => {
     const { control, home, stopped } = machine();
     writeFileSync(join(home, 'broker.pid'), '42\n');

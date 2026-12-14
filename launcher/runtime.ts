@@ -53,7 +53,11 @@ export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileg
 export const docker = (run: Run): Runtime => ({
   ensureProxy(image) {
     if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);
-    if (exists(run, 'container', proxy)) return;
+    if (exists(run, 'container', proxy)) {
+      const running = text(run('docker', ['container', 'inspect', '--format', '{{.Image}}', proxy]));
+      if (running === text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]))) return;
+      run('docker', ['rm', '-f', proxy], { quiet: true });
+    }
     run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
     run('docker', ['network', 'connect', network, proxy]);
   },

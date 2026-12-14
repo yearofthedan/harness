@@ -121,6 +121,8 @@ export const gatewayControl = (setup: GatewaySetup) => {
       if (runtime.state(container) !== undefined) {
         runtime.remove(container);
         say(`gateway ${container} removed`);
+      } else {
+        say('gateway was not running');
       }
       const found = await broker();
       if (found.state === 'harness') {
@@ -129,6 +131,8 @@ export const gatewayControl = (setup: GatewaySetup) => {
         say('broker stopped');
       } else if (found.state === 'other') {
         say(heldBy(found.pid).replace(', then run harness gateway up', ''));
+      } else {
+        say('broker was not running');
       }
       rmSync(pidFile, { force: true });
     },

@@ -36,18 +36,31 @@ const confirm = (question: string): boolean => {
   return /^y(es)?$/i.test(answer.trim());
 };
 
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    from: { type: 'string' },
-    base: { type: 'string' },
-    detach: { type: 'boolean' },
-    yes: { type: 'boolean' },
-    branch: { type: 'string' },
-    name: { type: 'string' },
-    port: { type: 'string' },
-  },
-});
+const parsed = (() => {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        from: { type: 'string' },
+        base: { type: 'string' },
+        detach: { type: 'boolean' },
+        yes: { type: 'boolean' },
+        branch: { type: 'string' },
+        name: { type: 'string' },
+        port: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+  } catch (error) {
+    console.error(`${error instanceof Error ? error.message.split('.')[0] : error}\n\n${usage}`);
+    process.exit(2);
+  }
+})();
+const { positionals, values } = parsed;
+if (values.help || positionals[0] === 'help') {
+  console.log(usage);
+  process.exit(0);
+}
 const [command, id = ''] = positionals;
 
 process.env.COPYFILE_DISABLE = '1';
