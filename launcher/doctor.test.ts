@@ -7,7 +7,8 @@ const healthy = (): Probes => ({
   docker: () => undefined,
   missingImages: () => [],
   omp: () => '19.5.1',
-  listening: async () => true,
+  broker: async () => ({ state: 'harness', pid: 501 }),
+  gateway: () => 'running',
   clients: () => undefined,
   proxy: () => undefined,
   fromWorker: () => ({ registry: 200, gateway: 404, outside: 'ECONNRESET' }),
@@ -20,10 +21,25 @@ describe('doctor', () => {
     assert.deepEqual(await failures(healthy()), []);
   });
 
-  it('names the command for a broker or gateway that is not listening', async () => {
-    const found = await failures({ ...healthy(), listening: async (port) => port !== 8765 });
+  it('sends a broker that is not running to harness gateway up', async () => {
+    const found = await failures({ ...healthy(), broker: async () => ({ state: 'none' }) });
     assert.equal(found.length, 1);
-    assert.match(found[0] ?? '', /Run: omp auth-broker serve/);
+    assert.match(found[0] ?? '', /Run: harness gateway up/);
+  });
+
+  it('names the process that holds the broker port when harness did not start it', async () => {
+    assert.match((await failures({ ...healthy(), broker: async () => ({ state: 'other', pid: 69579 }) }))[0] ?? '',
+      /held by pid 69579 that harness did not start/);
+  });
+
+  it('stops before the worker probe when the gateway container is not running', async () => {
+    let probed = false;
+    const found = await failures({ ...healthy(), gateway: () => 'restarting', fromWorker: () => {
+      probed = true;
+      return healthy().fromWorker();
+    } });
+    assert.deepEqual(found, ['gateway container restarting. Run: harness gateway up']);
+    assert.equal(probed, false);
   });
 
   it('stops before the docker checks when docker is unusable', async () => {

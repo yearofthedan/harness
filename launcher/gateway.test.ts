@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { gatewayControl, type Host } from './gateway.ts';
+import type { GatewaySpec, Runtime } from './runtime.ts';
+
+const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAnswers?: boolean } = {}) => {
+  const home = mkdtempSync(join(tmpdir(), 'harness-gateway-'));
+  const said: string[] = [];
+  const brokers = new Set<number>();
+  const stopped: number[] = [];
+  const started: GatewaySpec[] = [];
+  const installs: string[][] = [];
+  const containers = new Map<string, string>();
+  let nextPid = 500;
+  const host: Host = {
+    spawnBroker: () => {
+      nextPid += 1;
+      brokers.add(nextPid);
+      return nextPid;
+    },
+    isBroker: (pid) => brokers.has(pid),
+    stopBroker: async (pid) => {
+      brokers.delete(pid);
+      stopped.push(pid);
+    },
+    listening: async () => brokers.size > 0 || options.heldBy !== undefined,
+    holder: () => options.heldBy,
+    brokerHealthy: async () => options.brokerAnswers ?? true,
+    brokerToken: () => 'broker-token',
+    user: '501:20',
+  };
+  const runtime = {
+    ensureProxy() {},
+    installTools: (_image: string, argv: string[]) => installs.push(argv),
+    startGateway(spec: GatewaySpec) {
+      started.push(spec);
+      containers.set('harness-gateway', 'running');
+    },
+    state: (container: string) => containers.get(container),
+    exec() {
+      if (options.gatewayAnswers === false) throw new Error('no answer');
+      return Buffer.alloc(0);
+    },
+    remove: (container: string) => containers.delete(container),
+  } as unknown as Runtime;
+  const control = gatewayControl({
+    home, runtime, host, hostName: 'host.lima.internal', workerImage: 'worker', proxyImage: 'proxy',
+    versions: () => ({ omp: '19.6.1', bun: '1.4.5' }),
+    say: (line) => said.push(line),
+    wait: async () => {},
+  });
+  return { home, said, brokers, stopped, started, installs, containers, control };
+};
+
+describe('gateway up', () => {
+  it('starts the broker on the host and the gateway in a container that reaches it by the host name', async () => {
+    const { control, home, started, installs } = machine();
+    await control.up();
+    assert.equal(readFileSync(join(home, 'broker.pid'), 'utf8'), '501\n');
+    assert.deepEqual(installs, [['harness-tools', '1.4.5', '19.6.1']]);
+    const spec = started[0];
+    assert.equal(spec?.env.OMP_AUTH_BROKER_URL, 'http://host.lima.internal:8765');
+    assert.equal(spec?.env.OMP_AUTH_BROKER_TOKEN, 'broker-token');
+    assert.equal(spec?.user, '501:20');
+    assert.ok(spec?.mounts.includes(`${join(home, 'gateway')}:/gateway:ro`));
+    assert.ok(spec?.argv.includes('PATH=/opt/tools/omp-19.6.1-bun-1.4.5/bin:/usr/local/bin:/usr/bin:/bin'));
+    assert.deepEqual(spec?.argv.slice(-7), ['omp', 'auth-gateway', 'serve', '--bind', '0.0.0.0:4000', '--clients', '/gateway/clients.json']);
+  });
+
+  it('refuses when a process it did not start holds the broker port, and names it', async () => {
+    const { control, brokers, started } = machine({ heldBy: 69579 });
+    await assert.rejects(control.up(), /127\.0\.0\.1:8765 is held by pid 69579 .*kill 69579/);
+    assert.equal(brokers.size, 0);
+    assert.equal(started.length, 0);
+  });
+
+  it('leaves a broker and gateway it already started running', async () => {
+    const { control, brokers, started } = machine();
+    await control.up();
+    await control.up();
+    assert.equal(brokers.size, 1);
+    assert.equal(started.length, 1);
+  });
+
+  it('points at the broker log when the broker does not answer', async () => {
+    const { control, home } = machine({ brokerAnswers: false });
+    await assert.rejects(control.up(), new RegExp(`did not answer .*${join(home, 'broker.log')}`));
+  });
+
+  it('points at the container logs when the gateway does not answer', async () => {
+    const { control } = machine({ gatewayAnswers: false });
+    await assert.rejects(control.up(), /docker logs harness-gateway/);
+  });
+});
+
+describe('gateway down', () => {
+  it('removes the gateway and stops the broker it started', async () => {
+    const { control, home, stopped, containers } = machine();
+    await control.up();
+    await control.down();
+    assert.deepEqual(stopped, [501]);
+    assert.equal(containers.size, 0);
+    assert.equal(existsSync(join(home, 'broker.pid')), false);
+  });
+
+  it('forgets a pidfile whose process is gone', async () => {
+    const { control, home, stopped } = machine();
+    writeFileSync(join(home, 'broker.pid'), '42\n');
+    await control.down();
+    assert.deepEqual(stopped, []);
+    assert.equal(existsSync(join(home, 'broker.pid')), false);
+  });
+
+  it('leaves a broker it did not start, and says how to stop it', async () => {
+    const { control, said, stopped } = machine({ heldBy: 69579 });
+    await control.down();
+    assert.deepEqual(stopped, []);
+    assert.match(said.join('\n'), /pid 69579 .*kill 69579/);
+  });
+});
+
+describe('gateway status', () => {
+  it('reports the broker and the gateway container', async () => {
+    const { control } = machine();
+    assert.deepEqual(await control.status(), ['broker not running', 'gateway not running']);
+    await control.up();
+    const [broker, gateway] = await control.status();
+    assert.match(broker ?? '', /^broker running, pid 501/);
+    assert.equal(gateway, 'gateway harness-gateway running');
+  });
+});

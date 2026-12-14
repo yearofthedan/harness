@@ -33,7 +33,9 @@ const origin = (root: string): string => {
   return bare;
 };
 
-const localRuntime = (root: string): Runtime & { containers: Map<string, string>; installs: string[][]; sessions: string[][] } => {
+type LocalRuntime = Runtime & { containers: Map<string, string>; installs: string[][]; sessions: string[][]; gateway: string };
+
+const localRuntime = (root: string): LocalRuntime => {
   const containers = new Map<string, string>();
   const sessions: string[][] = [];
   const inside = (container: string, argv: string[], input?: Buffer | string) => {
@@ -61,7 +63,12 @@ const localRuntime = (root: string): Runtime & { containers: Map<string, string>
     containers,
     installs: [] as string[][],
     sessions,
+    gateway: 'running',
     ensureProxy() {},
+    startGateway() {},
+    state(container) {
+      return container === 'harness-gateway' ? this.gateway : containers.has(container) ? 'running' : undefined;
+    },
     installTools(_image, argv) {
       this.installs.push(argv);
     },
@@ -106,7 +113,6 @@ const machine = (answers: boolean[] = []) => {
     runtime,
     home,
     models: ['anthropic/*'],
-    gatewayHost: 'gateway',
     workerImage: 'worker',
     proxyImage: 'proxy',
     confirm: () => answers.shift() ?? false,
@@ -149,6 +155,14 @@ describe('start', () => {
     const token = /apiKey: (\S+)/.exec(models)?.[1] ?? '';
     assert.notEqual(token, '');
     assert.ok(!readFileSync(clients, 'utf8').includes(token));
+    assert.match(models, /baseUrl: http:\/\/harness-gateway:4000/);
+  });
+
+  it('refuses to start a worker while the gateway is down', () => {
+    const { h, remote, runtime, home } = machine();
+    runtime.gateway = 'exited';
+    assert.throws(() => h.start('repo/a', { from: remote }), /harness gateway up/);
+    assert.equal(existsSync(join(home, 'runs/repo/a')), false);
   });
 
   it('installs the configured omp and Bun, starts omp on them, and records the tools it used', () => {

@@ -1,11 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Plugin, type Tools } from './harness.ts';
 import { doctor, type Probes } from './doctor.ts';
-import { confined, docker, dockerProblem, network } from './runtime.ts';
+import { brokerPort, gatewayControl, type Host } from './gateway.ts';
+import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
 import { run, text } from './shell.ts';
 
 const usage = `usage: harness <command> [<repo>/<change>] [options]
@@ -14,6 +16,7 @@ const usage = `usage: harness <command> [<repo>/<change>] [options]
   attach <repo>/<change>
   refresh <repo>/<change>
   list
+  gateway up|down|status
   doctor
   finish <repo>/<change> [--yes]
   verify <repo>/<change>
@@ -63,8 +66,6 @@ const tools = (): Tools => ({
   devSkills: commit('snippets', wanted.devSkills),
 });
 
-const gatewayHost = process.env.HARNESS_GATEWAY_HOST ?? 'host.lima.internal';
-
 const h = harness({
   run,
   tools,
@@ -72,10 +73,79 @@ const h = harness({
   runtime: docker(run),
   home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
-  gatewayHost,
   workerImage: 'harness-worker',
   proxyImage: 'harness-proxy',
   confirm,
+  say: (line) => console.log(line),
+});
+
+const listening = (port: number) => new Promise<boolean>((resolve) => {
+  const socket = connect({ host: '127.0.0.1', port, timeout: 1000 });
+  const done = (open: boolean) => {
+    socket.destroy();
+    resolve(open);
+  };
+  socket.on('connect', () => done(true)).on('error', () => done(false)).on('timeout', () => done(false));
+});
+
+const host: Host = {
+  spawnBroker: (log) => {
+    run('omp', ['--version'], { quiet: true });
+    const out = openSync(log, 'a');
+    const child = spawn('omp', ['auth-broker', 'serve'], { detached: true, stdio: ['ignore', out, out] });
+    closeSync(out);
+    child.unref();
+    if (child.pid === undefined) throw new Error('omp auth-broker serve did not start');
+    return child.pid;
+  },
+  isBroker: (pid) => {
+    try {
+      return text(run('ps', ['-p', String(pid), '-o', 'command='], { quiet: true })).includes('auth-broker');
+    } catch {
+      return false;
+    }
+  },
+  stopBroker: async (pid) => {
+    process.kill(pid, 'SIGTERM');
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (let waited = 0; alive() && waited < 130_000; waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
+    if (alive()) throw new Error(`broker pid ${pid} still running after 130 seconds`);
+  },
+  listening,
+  holder: (port) => {
+    try {
+      const pid = Number(text(run('lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { quiet: true })).split('\n')[0]);
+      return pid > 0 ? pid : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  brokerHealthy: async () => {
+    try {
+      return (await fetch(`http://127.0.0.1:${brokerPort}/v1/healthz`, { signal: AbortSignal.timeout(1000) })).ok;
+    } catch {
+      return false;
+    }
+  },
+  brokerToken: () => text(run('omp', ['auth-broker', 'token'])),
+  user: `${userInfo().uid}:${userInfo().gid}`,
+};
+
+const control = gatewayControl({
+  home,
+  runtime: docker(run),
+  host,
+  versions: () => ({ omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp), bun: npmVersion('bun', wanted.bun) }),
+  hostName: process.env.HARNESS_HOST ?? 'host.lima.internal',
+  workerImage: 'harness-worker',
+  proxyImage: 'harness-proxy',
   say: (line) => console.log(line),
 });
 
@@ -86,7 +156,7 @@ const reach = async (url) => {
 };
 console.log(JSON.stringify({
   registry: await reach('https://registry.npmjs.org/'),
-  gateway: await reach('http://harness-proxy:4000/'),
+  gateway: await reach('http://harness-gateway:4000/healthz'),
   outside: await reach('https://example.com/'),
 }));`;
 
@@ -108,14 +178,8 @@ const probes: Probes = {
       return undefined;
     }
   },
-  listening: (port) => new Promise((resolve) => {
-    const socket = connect({ host: '127.0.0.1', port, timeout: 1000 });
-    const done = (open: boolean) => {
-      socket.destroy();
-      resolve(open);
-    };
-    socket.on('connect', () => done(true)).on('error', () => done(false)).on('timeout', () => done(false));
-  }),
+  broker: () => control.broker(),
+  gateway: () => docker(run).state(gateway),
   clients: () => {
     const path = join(home, 'gateway', 'clients.json');
     try {
@@ -127,7 +191,7 @@ const probes: Probes = {
   },
   proxy: () => {
     try {
-      docker(run).ensureProxy('harness-proxy', gatewayHost);
+      docker(run).ensureProxy('harness-proxy');
       return undefined;
     } catch (error) {
       return `harness-proxy did not start: ${error instanceof Error ? error.message : error}`;
@@ -137,7 +201,7 @@ const probes: Probes = {
     'harness-worker', 'node', '--input-type=module', '-e', probeScript]))),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify'];
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'gateway'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
@@ -161,6 +225,15 @@ try {
       break;
     case 'verify':
       if (!h.verify(id)) process.exitCode = 1;
+      break;
+    case 'gateway':
+      if (id === 'up') await control.up();
+      else if (id === 'down') await control.down();
+      else if (id === 'status') for (const line of await control.status()) console.log(line);
+      else {
+        console.error(usage);
+        process.exitCode = 2;
+      }
       break;
     case 'doctor': {
       const lines = await doctor(probes);

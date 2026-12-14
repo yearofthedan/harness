@@ -3,12 +3,13 @@ import { spawnSync } from 'node:child_process';
 export type Run = (
   command: string,
   args: string[],
-  options?: { input?: Buffer | string; cwd?: string; terminal?: boolean; quiet?: boolean },
+  options?: { input?: Buffer | string; cwd?: string; env?: NodeJS.ProcessEnv; terminal?: boolean; quiet?: boolean },
 ) => Buffer;
 
 export const run: Run = (command, args, options = {}) => {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
+    env: options.env,
     input: options.input,
     stdio: options.terminal ? 'inherit' : ['pipe', 'pipe', options.quiet ? 'ignore' : 'inherit'],
     maxBuffer: 2 ** 31,

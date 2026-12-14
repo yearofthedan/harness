@@ -2,14 +2,19 @@ import { type Run, text } from './shell.ts';
 
 export const network = 'harness';
 export const proxy = 'harness-proxy';
+export const gateway = 'harness-gateway';
 export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
 export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 
 export type Container = { change: string; state: string };
 
+export type GatewaySpec = { image: string; argv: string[]; env: Record<string, string>; mounts: string[]; user: string };
+
 export type Runtime = {
-  ensureProxy(image: string, gatewayHost: string): void;
+  ensureProxy(image: string): void;
+  startGateway(spec: GatewaySpec): void;
+  state(container: string): string | undefined;
   installTools(image: string, argv: string[]): void;
   startWorker(container: string, change: string, image: string, mounts: string[]): void;
   startRunner(container: string, image: string, mounts: string[]): void;
@@ -46,11 +51,24 @@ export const dockerProblem = (run: Run): string | undefined => {
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
 
 export const docker = (run: Run): Runtime => ({
-  ensureProxy(image, gatewayHost) {
+  ensureProxy(image) {
     if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);
     if (exists(run, 'container', proxy)) return;
-    run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', '-e', `GATEWAY_HOST=${gatewayHost}`, image]);
+    run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
     run('docker', ['network', 'connect', network, proxy]);
+  },
+  startGateway({ image, argv, env, mounts, user }) {
+    run('docker', ['run', '-d', '--name', gateway, '--restart', 'unless-stopped', '--user', user, ...confined,
+      ...Object.keys(env).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv],
+    { env: { ...process.env, ...env } });
+    run('docker', ['network', 'connect', network, gateway]);
+  },
+  state(container) {
+    try {
+      return text(run('docker', ['container', 'inspect', '--format', '{{.State.Status}}', container], { quiet: true }));
+    } catch {
+      return undefined;
+    }
   },
   installTools(image, argv) {
     run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv]);

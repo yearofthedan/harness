@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
-import { pnpmStore, proxy, type Runtime, toolsVolume } from './runtime.ts';
+import { gateway, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
 export type Tools = { omp: string; bun: string; ponytail: string; devSkills: string };
@@ -16,7 +16,6 @@ export type Setup = {
   runtime: Runtime;
   home: string;
   models: string[];
-  gatewayHost: string;
   workerImage: string;
   proxyImage: string;
   confirm: (question: string) => boolean;
@@ -78,7 +77,7 @@ export const harness = (setup: Setup) => {
   const scratch = (prefix: string) => mkdtempSync(join(tmpdir(), `harness-${prefix}-`));
 
   const workerModels = (token: string) =>
-    `providers:\n  harness:\n    transport: pi-native\n    baseUrl: http://${proxy}:4000\n    apiKey: ${token}\n`;
+    `providers:\n  harness:\n    transport: pi-native\n    baseUrl: http://${gateway}:4000\n    apiKey: ${token}\n`;
 
   const toolsDir = (tools: Tools) => `omp-${tools.omp}-bun-${tools.bun}`;
 
@@ -101,6 +100,7 @@ export const harness = (setup: Setup) => {
       const { repo, change } = parse(id);
       const dir = runDir(repo, change);
       if (existsSync(dir)) throw new Error(`${id} already exists`);
+      if (runtime.state(gateway) !== 'running') throw new Error('the gateway is not running; start it with harness gateway up');
       const source = fetchMirror(repo, options.from);
       const base = git(['-C', source, 'rev-parse', '--verify', `${options.base ?? 'main'}^{commit}`]);
       const tools = setup.tools();
@@ -114,7 +114,7 @@ export const harness = (setup: Setup) => {
         git(['-C', checkout, 'remote', 'remove', 'origin']);
         const token = admit(clients, container, setup.models);
         admitted = true;
-        runtime.ensureProxy(setup.proxyImage, setup.gatewayHost);
+        runtime.ensureProxy(setup.proxyImage);
         runtime.startWorker(container, id, setup.workerImage, [`${toolsVolume}:/opt/tools:ro`, pnpmStore]);
         runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));

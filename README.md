@@ -10,9 +10,9 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | Part | Runs | Holds |
 | --- | --- | --- |
 | Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, omp with dev-skills and Ponytail, its own gateway token |
-| `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888, relay to the gateway on 4000 |
-| `omp auth-broker` | Host | Provider accounts, OAuth refresh |
-| `omp auth-gateway` | Host | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json` |
+| `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888 |
+| `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
+| `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
 | `harness` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
 
 The worker image holds the toolchain: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf), and the
@@ -45,16 +45,21 @@ colima start --runtime docker
 
 ```sh
 ./do harness-setup                      # builds harness-worker and harness-proxy, links harness into ~/.local/bin
-omp auth-broker serve &
-OMP_AUTH_BROKER_URL=http://127.0.0.1:8765 \
-  omp auth-gateway serve --bind 127.0.0.1:4000 --clients ~/.harness/gateway/clients.json &
+harness gateway up                      # starts the broker on the host and the gateway container
 ```
 
-`harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker and
-gateway on the host, docker and the images, the proxy, and, from a throwaway worker, that the registry and gateway are
-reachable while other hosts are not.
+The broker stays on the host because it holds your provider accounts, and its OAuth refreshes write to your own
+`~/.omp`. `gateway up` starts it in the background, records its pid in `~/.harness/broker.pid` and logs to
+`~/.harness/broker.log`; it refuses when another process already holds 127.0.0.1:8765, and names that process. The
+gateway runs from the omp version [`tools.json`](tools.json) names, in a container workers reach as `harness-gateway`.
+`harness gateway status` shows both, and `harness gateway down` removes the gateway and stops the broker, after it saves
+any OAuth refresh in flight. `start` refuses while the gateway is down.
 
-The proxy reaches the gateway at `host.lima.internal`, Colima's name for the Mac. Set `HARNESS_GATEWAY_HOST` for
+`harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker on
+the host, docker and the images, the proxy and gateway containers, and, from a throwaway worker, that the registry and
+gateway are reachable while other hosts are not.
+
+The gateway reaches the broker at `host.lima.internal`, Colima's name for the Mac's loopback. Set `HARNESS_HOST` for
 another runtime, such as `host.docker.internal`.
 
 ## A change, start to finish
