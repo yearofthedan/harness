@@ -19,12 +19,13 @@ export type DashboardSetup = {
 export type Request = { method: string; url: string; headers: Record<string, string | undefined>; body: string };
 export type Response = { status: number; headers: Record<string, string>; body: string | Buffer };
 
-const actions: Record<string, { running: boolean; branch: boolean; argv: (id: string) => string[] }> = {
+const actions: Record<string, { running?: boolean; branch: boolean; argv: (id: string) => string[] }> = {
   refresh: { running: true, branch: false, argv: (id) => ['refresh', id] },
   ship: { running: true, branch: true, argv: (id) => ['ship', id] },
   finish: { running: true, branch: false, argv: (id) => ['finish', id, '--yes'] },
   verify: { running: false, branch: false, argv: (id) => ['verify', id] },
   publish: { running: false, branch: true, argv: (id) => ['publish', id] },
+  discard: { branch: false, argv: (id) => ['discard', id] },
 };
 
 const escape = (value: string) =>
@@ -63,7 +64,7 @@ export const dashboard = (setup: DashboardSetup) => {
 
   const row = (worker: Worker, sessions: string[]) => {
     const running = !['finished', 'published'].includes(worker.state);
-    const buttons = Object.entries(actions).filter(([, action]) => action.running === running).map(([name, action]) =>
+    const buttons = Object.entries(actions).filter(([, action]) => action.running === undefined || action.running === running).map(([name, action]) =>
       `<form method="post" action="/action"><input type="hidden" name="token" value="${token}">`
       + `<input type="hidden" name="change" value="${escape(worker.id)}"><input type="hidden" name="action" value="${name}">`
       + (action.branch ? '<input name="branch" placeholder="branch (main if empty)" size="18">' : '')

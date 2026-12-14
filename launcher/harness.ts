@@ -219,6 +219,17 @@ export const harness = (setup: Setup) => {
     return digest;
   };
 
+  const unsaved = (record: RunRecord, container: string): string | undefined => {
+    try {
+      const dirty = text(runtime.exec(container, ['git', '-C', '/work', 'status', '--porcelain']));
+      const commits = text(runtime.exec(container, ['git', '-C', '/work', 'log', '--oneline', `${record.base}..HEAD`]));
+      const lost = [commits && `${commits.split('\n').length} unexported commit(s)`, dirty && 'uncommitted changes'].filter(Boolean);
+      return lost.length > 0 ? `It has ${lost.join(' and ')}` : undefined;
+    } catch {
+      return 'Its worker can\'t be read, so it may hold unexported work';
+    }
+  };
+
   const retire = (id: string, digest: string) => {
     const { record, save, container } = load(id);
     revoke(clients, container);
@@ -404,6 +415,20 @@ export const harness = (setup: Setup) => {
         return;
       }
       retire(id, digest);
+    },
+
+    discard(id: string, options: { yes?: boolean } = {}) {
+      const { record, dir, container } = load(id);
+      const risk = record.state === 'running' ? unsaved(record, container)
+        : record.state === 'finished' ? 'its export was never published' : undefined;
+      if (risk !== undefined && !options.yes && !setup.confirm(`Discard ${id}? ${risk}.`)) {
+        say(`${id} kept; harness discard ${id} --yes drops it anyway`);
+        return;
+      }
+      revoke(clients, container);
+      if (runtime.state(container) !== undefined) runtime.remove(container);
+      rmSync(dir, { recursive: true, force: true });
+      say(`${id} discarded`);
     },
 
     verify(id: string): boolean {

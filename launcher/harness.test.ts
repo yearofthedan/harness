@@ -333,6 +333,46 @@ describe('finish', () => {
   });
 });
 
+describe('discard', () => {
+  it('revokes the token and removes the worker and its record', () => {
+    const { h, remote, home, runtime, clients } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    h.discard('a');
+    assert.deepEqual(admitted(clients), []);
+    assert.equal(runtime.containers.size, 0);
+    assert.equal(existsSync(join(home, 'runs/repo/a')), false);
+    assert.deepEqual(h.list(), []);
+  });
+
+  it('asks first when commits were never exported, and keeps the worker on no', () => {
+    const { h, remote, commit, runtime, clients } = machine([false]);
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.discard('a');
+    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    assert.equal(runtime.containers.size, 1);
+  });
+
+  it('asks first about a finished change that was never published', () => {
+    const { h, remote, home, commit } = machine([false]);
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.finish('a', { yes: true });
+    h.discard('a');
+    assert.ok(existsSync(join(home, 'runs/repo/a/change.bundle')));
+    h.discard('a', { yes: true });
+    assert.equal(existsSync(join(home, 'runs/repo/a')), false);
+  });
+
+  it('drops a change whose container is already gone once confirmed', () => {
+    const { h, remote, home, runtime } = machine([true]);
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    runtime.containers.clear();
+    h.discard('a');
+    assert.equal(existsSync(join(home, 'runs/repo/a')), false);
+  });
+});
+
 describe('verify and publish', () => {
   it('publishes a verified change to main', () => {
     const { h, remote, commit } = machine();

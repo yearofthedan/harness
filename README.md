@@ -88,6 +88,7 @@ harness verify hopeful-otter            # fresh runner: rebase onto current main
 harness publish hopeful-otter           # pushes the verified commit to main
 harness publish hopeful-otter --branch 274-fix-export-surface   # or to a branch of that name
 harness ship hopeful-otter [--branch <name>]                    # finish, verify and publish in one go
+harness discard hopeful-otter          # drops the change: worker, token and record; asks first if work would be lost
 ```
 
 `ship` stops at the first step that fails. It exports the change without retiring the worker, and retires it only once
@@ -108,12 +109,16 @@ refuses the push, and `publish` then says so; publish to a branch and open the p
 every 10 seconds. `verify` records its result under the `main` commit it ran on, so `publish` refuses once `main`
 moves. A change that no longer rebases cleanly starts again from `main`.
 
+`discard` throws a change away at any stage. It asks first when the worker has commits that were never exported or
+uncommitted changes, or when a finished change was never published; `--yes` skips the question.
+
 ## Dashboard
 
 `harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. Each change shows
 its state, how long its container has run, the omp, Bun, Ponytail and dev-skills versions it runs and how often it was
 refreshed, a link to each omp session's transcript, and the actions its state allows: refresh, ship and finish while it
-runs; verify, publish and ship once finished. An action runs the same `harness` command, and its output appears on the
+runs; verify, publish and ship once finished; discard at any stage. Discard from the page never drops work that would
+be lost: it can't answer the question, so it keeps the change and says so. An action runs the same `harness` command, and its output appears on the
 page.
 
 A transcript is the session file copied out of the worker, or out of `agent.tar` once the worker has retired, and

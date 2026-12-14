@@ -66,6 +66,8 @@ describe('dashboard', () => {
     assert.doesNotMatch(runningRow, /value="publish"/);
     assert.match(finishedRow, /value="publish"/);
     assert.doesNotMatch(finishedRow, /value="refresh"/);
+    assert.match(runningRow, /value="discard"/);
+    assert.match(finishedRow, /value="discard"/);
   });
 
   it('runs an action through the CLI, sending the branch it was given', async () => {

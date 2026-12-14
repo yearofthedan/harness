@@ -26,6 +26,7 @@ const usage = `usage: harness <command> [arguments] [options]
   upgrade                                     pull snippets, then bring images, proxy and gateway up to date
   doctor
   finish <repo>/<change> [--yes]
+  discard <repo>/<change> [--yes]             drop a change: its worker, token and record; asks first if work would be lost
   verify <repo>/<change>
   publish <repo>/<change> [--branch <name>]
   ship <repo>/<change> [--branch <name>]      finish, verify and publish, stopping at the first failure
@@ -68,7 +69,7 @@ const [command, id = ''] = positionals;
 
 process.env.COPYFILE_DISABLE = '1';
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
-const recorded = ['start', 'refresh', 'finish', 'verify', 'publish', 'ship', 'upgrade'].includes(command ?? '')
+const recorded = ['start', 'refresh', 'finish', 'discard', 'verify', 'publish', 'ship', 'upgrade'].includes(command ?? '')
   || (command === 'gateway' && id !== 'status');
 const activity = recorded ? record(home, process.argv.slice(2)) : undefined;
 const say = (line: string) => {
@@ -238,7 +239,7 @@ const probes: Probes = {
     workerImage.ref, 'node', '--input-type=module', '-e', probeScript]))),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'verify', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'discard', 'verify', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
@@ -276,6 +277,9 @@ try {
       break;
     case 'finish':
       h.finish(id, { yes: values.yes });
+      break;
+    case 'discard':
+      h.discard(id, { yes: values.yes });
       break;
     case 'verify':
       if (!h.verify(id)) process.exitCode = 1;
