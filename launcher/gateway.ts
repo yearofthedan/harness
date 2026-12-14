@@ -92,7 +92,7 @@ export const gatewayControl = (setup: GatewaySetup) => {
     }
     if (runtime.ensureProxy(setup.proxy.ref) === 'replaced') say('harness-proxy replaced: it ran an older image');
     const { omp, bun } = setup.versions();
-    const version = `${runtime.imageId(setup.worker.ref)} omp-${omp}-bun-${bun}`;
+    const version = `${runtime.imageId(setup.worker.ref)}+omp-${omp}-bun-${bun}`;
     const state = runtime.state(container);
     if (state === 'running' && runtime.label(container, versionLabel) === version) return false;
     if (state === undefined && !startMissing) return false;
@@ -104,11 +104,8 @@ export const gatewayControl = (setup: GatewaySetup) => {
       image: setup.worker.ref,
       user: host.user,
       version,
-      env: {
-        HOME: '/tmp',
-        OMP_AUTH_BROKER_URL: `http://${setup.hostName}:${brokerPort}`,
-        OMP_AUTH_BROKER_TOKEN: host.brokerToken(),
-      },
+      env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: `http://${setup.hostName}:${brokerPort}` },
+      secrets: { OMP_AUTH_BROKER_TOKEN: host.brokerToken() },
       mounts: [`${toolsVolume}:/opt/tools:ro`, `${join(home, 'gateway')}:/gateway:ro`],
       argv: [...withoutProxy, `PATH=/opt/tools/omp-${omp}-bun-${bun}/bin:/usr/local/bin:/usr/bin:/bin`,
         'omp', 'auth-gateway', 'serve', '--bind', `0.0.0.0:${gatewayPort}`, '--clients', '/gateway/clients.json'],

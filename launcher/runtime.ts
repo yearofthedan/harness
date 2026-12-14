@@ -11,7 +11,8 @@ const label = 'harness.change';
 export type Container = { change: string; state: string; age?: string };
 
 export type GatewaySpec = {
-  image: string; argv: string[]; env: Record<string, string>; mounts: string[]; user: string; version: string;
+  image: string; argv: string[]; env: Record<string, string>; secrets: Record<string, string>; mounts: string[]; user: string;
+  version: string;
 };
 export const versionLabel = 'harness.version';
 
@@ -87,11 +88,12 @@ export const docker = (run: Run): Runtime => ({
       return undefined;
     }
   },
-  startGateway({ image, argv, env, mounts, user, version }) {
+  startGateway({ image, argv, env, secrets, mounts, user, version }) {
     run('docker', ['run', '-d', '--name', gateway, '--restart', 'unless-stopped', '--user', user, ...confined,
       '--label', `${versionLabel}=${version}`,
-      ...Object.keys(env).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv],
-    { env: { ...process.env, ...env } });
+      ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
+      ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv],
+    { env: { ...process.env, ...secrets } });
     run('docker', ['network', 'connect', network, gateway]);
   },
   state(container) {

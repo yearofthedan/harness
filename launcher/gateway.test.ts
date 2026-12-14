@@ -78,7 +78,8 @@ describe('gateway up', () => {
     assert.deepEqual(installs, [['harness-tools', '1.4.5', '19.6.1']]);
     const spec = started[0];
     assert.equal(spec?.env.OMP_AUTH_BROKER_URL, 'http://host.lima.internal:8765');
-    assert.equal(spec?.env.OMP_AUTH_BROKER_TOKEN, 'broker-token');
+    assert.equal(spec?.secrets.OMP_AUTH_BROKER_TOKEN, 'broker-token');
+    assert.equal(spec?.env.OMP_AUTH_BROKER_TOKEN, undefined);
     assert.equal(spec?.user, '501:20');
     assert.ok(spec?.mounts.includes(`${join(home, 'gateway')}:/gateway:ro`));
     assert.ok(spec?.argv.includes('PATH=/opt/tools/omp-19.6.1-bun-1.4.5/bin:/usr/local/bin:/usr/bin:/bin'));

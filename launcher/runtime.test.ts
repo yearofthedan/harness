@@ -46,3 +46,26 @@ describe('ensureProxy', () => {
     assert.ok(calls.some((call) => call.startsWith('run -d --name harness-proxy')));
   });
 });
+
+describe('startGateway', () => {
+  it('sets the container HOME on the command line and passes only secrets through the docker process env', () => {
+    const calls: { args: string[]; env?: NodeJS.ProcessEnv }[] = [];
+    const run: Run = (_command, args, options = {}) => {
+      calls.push({ args, env: options.env });
+      return Buffer.alloc(0);
+    };
+    docker(run).startGateway({
+      image: 'harness-worker:abc', user: '501:20', version: 'sha256:x+omp-1-bun-2', argv: ['omp', 'auth-gateway', 'serve'],
+      env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: 'http://host.lima.internal:8765' },
+      secrets: { OMP_AUTH_BROKER_TOKEN: 'secret' }, mounts: ['harness-tools:/opt/tools:ro'],
+    });
+    const [first] = calls;
+    assert.deepEqual(first?.args, ['run', '-d', '--name', 'harness-gateway', '--restart', 'unless-stopped', '--user', '501:20',
+      '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init', '--label', 'harness.version=sha256:x+omp-1-bun-2',
+      '-e', 'HOME=/tmp', '-e', 'OMP_AUTH_BROKER_URL=http://host.lima.internal:8765', '-e', 'OMP_AUTH_BROKER_TOKEN',
+      '-v', 'harness-tools:/opt/tools:ro', 'harness-worker:abc', 'omp', 'auth-gateway', 'serve']);
+    assert.equal(first?.env?.OMP_AUTH_BROKER_TOKEN, 'secret');
+    assert.equal(first?.env?.HOME, process.env.HOME);
+    assert.ok(!first?.args.includes('secret'));
+  });
+});
