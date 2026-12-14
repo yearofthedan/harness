@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { Worker } from './harness.ts';
+import { stepPrefix, type Worker } from './harness.ts';
 
-export type Job = { argv: string[]; output: string; exit?: number | null };
+export type Step = { name: string; started: number; ended?: number };
+export type Job = { argv: string[]; output: string; steps: Step[]; exit?: number | null };
+
 
 export type DashboardSetup = {
   token: string;
@@ -11,6 +13,7 @@ export type DashboardSetup = {
   sessions: (id: string) => string[];
   transcript: (id: string, session: string) => Buffer;
   spawn: (argv: string[], output: (chunk: string) => void, exit: (code: number | null) => void) => void;
+  now?: () => number;
 };
 
 export type Request = { method: string; url: string; headers: Record<string, string | undefined>; body: string };
@@ -45,15 +48,26 @@ const shortTools = (worker: Worker) => {
 export const dashboard = (setup: DashboardSetup) => {
   const { token, port } = setup;
   const jobs: Job[] = [];
+  const now = setup.now ?? Date.now;
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
 
   const launch = (argv: string[]) => {
-    const job: Job = { argv, output: '' };
+    const job: Job = { argv, output: '', steps: [] };
+    const close = () => {
+      const last = job.steps.at(-1);
+      if (last && last.ended === undefined) last.ended = now();
+    };
     jobs.unshift(job);
     jobs.splice(20);
     setup.spawn(argv, (chunk) => {
+      const lines = (job.output.slice(job.output.lastIndexOf('\n') + 1) + chunk).split('\n').slice(0, -1);
       job.output += chunk;
+      for (const line of lines.filter((candidate) => candidate.startsWith(stepPrefix))) {
+        close();
+        job.steps.push({ name: line.slice(stepPrefix.length), started: now() });
+      }
     }, (code) => {
+      close();
       job.exit = code;
     });
   };
@@ -74,6 +88,17 @@ export const dashboard = (setup: DashboardSetup) => {
       + `<td>${links || '<small>none yet</small>'}</td><td>${buttons}</td></tr>`;
   };
 
+  const steps = (job: Job) => {
+    if (job.steps.length === 0) return '';
+    const items = job.steps.map((step, index) => {
+      const failed = index === job.steps.length - 1 && job.exit !== undefined && job.exit !== 0;
+      const mark = step.ended === undefined ? '⏳' : failed ? '✗' : '✓';
+      const seconds = Math.round(((step.ended ?? now()) - step.started) / 1000);
+      return `<li>${mark} ${escape(step.name)} <small>${seconds}s</small></li>`;
+    });
+    return `<ol class="steps">${items.join('')}</ol>`;
+  };
+
   const home = async (): Promise<Response> => {
     const workers = setup.workers();
     const sessions = (id: string) => {
@@ -86,12 +111,12 @@ export const dashboard = (setup: DashboardSetup) => {
     const busy = jobs.some((job) => job.exit === undefined);
     const jobList = jobs.map((job) => `<details${job.exit === undefined ? ' open' : ''}><summary>harness `
       + `${escape(job.argv.join(' '))}: ${job.exit === undefined ? 'running' : job.exit === 0 ? 'done' : `failed (${job.exit})`}`
-      + `</summary><pre>${escape(job.output)}</pre></details>`).join('');
+      + `</summary>${steps(job)}<pre>${escape(job.output)}</pre></details>`).join('');
     return page(200, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>harness</title>
 ${busy ? '<meta http-equiv="refresh" content="5">' : ''}
 <style>body{font:14px system-ui;margin:2em}table{border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.5em;
 text-align:left;vertical-align:top}form{display:inline-block;margin:0 .3em .3em 0}pre{background:#f4f4f4;padding:.5em;
-white-space:pre-wrap}</style></head><body>
+white-space:pre-wrap}.steps{list-style:none;padding:0}</style></head><body>
 <h1>harness</h1><p>${(await setup.gateway()).map(escape).join('<br>')}</p>
 <table><tr><th>change</th><th>state</th><th>age</th><th>tools</th><th>transcripts</th><th>actions</th></tr>
 ${workers.map((worker) => row(worker, sessions(worker.id))).join('\n')}</table>

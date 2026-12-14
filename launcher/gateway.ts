@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stepPrefix } from './harness.ts';
 import type { Image } from './images.ts';
 import { gateway as container, type Runtime, toolsVolume, versionLabel } from './runtime.ts';
 
@@ -87,7 +88,7 @@ export const gatewayControl = (setup: GatewaySetup) => {
   };
 
   const catchUp = async (startMissing: boolean) => {
-    say('… checking images, proxy and gateway are current');
+    say(`${stepPrefix}checking images, proxy and gateway are current`);
     for (const image of [setup.worker, setup.proxy]) {
       if (runtime.ensureImage(image, setup.context)) say(`built ${image.ref}`);
     }
