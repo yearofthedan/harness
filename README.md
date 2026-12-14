@@ -26,7 +26,8 @@ What moves faster arrives when a worker starts:
   version pair into the `harness-tools` volume, which workers mount read-only;
 - Ponytail and dev-skills at the refs `tools.json` names (`latest` is the default branch), from mirrors under
   `~/.harness/tools/`; each is registered as a local marketplace, so dev-skills installs as `dev-skills@snippets`;
-- the repo's dependencies, from its lockfile, through the shared `harness-pnpm-store` volume.
+- the repo's dependencies, from its lockfile, through the shared `harness-pnpm-store` volume, with the pnpm version its
+  `packageManager` names cached by Corepack in the shared `harness-corepack` volume.
 
 `run.json` records the omp, Bun, Ponytail and dev-skills versions each worker used, in order.
 

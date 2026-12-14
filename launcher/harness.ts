@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
-import { gateway, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
+import { corepackCache, gateway, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
 export type Tools = { omp: string; bun: string; ponytail: string; devSkills: string };
@@ -164,7 +164,7 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const workerMounts = [`${toolsVolume}:/opt/tools:ro`, pnpmStore];
+  const workerMounts = [`${toolsVolume}:/opt/tools:ro`, pnpmStore, corepackCache];
 
   const workers = (): Worker[] => {
     const image = currentImage();
@@ -234,7 +234,7 @@ export const harness = (setup: Setup) => {
       }
       const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
       git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
-      runtime.startRunner(runner, setup.workerImage, [pnpmStore]);
+      runtime.startRunner(runner, setup.workerImage, [pnpmStore, corepackCache]);
       runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
       const passed = runtime.passes(runner, ['harness-verify']);
       const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };
