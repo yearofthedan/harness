@@ -9,12 +9,15 @@ COPY harness/image/worker/omp /opt/harness/omp
 COPY harness/image/worker/bin /usr/local/bin
 COPY harness/image/worker/tmux.conf /etc/tmux.conf
 
-RUN mkdir /work /opt/tools /pnpm-store /corepack && chown node:node /work /opt/tools /pnpm-store /corepack
+RUN mkdir /work /opt/tools /pnpm-store /pnpm-cache /corepack \
+  && chown node:node /work /opt/tools /pnpm-store /pnpm-cache /corepack
 ENV HTTP_PROXY=http://harness-proxy:8888 \
   HTTPS_PROXY=http://harness-proxy:8888 \
   NO_PROXY=harness-proxy,harness-gateway \
   NODE_USE_ENV_PROXY=1 \
   pnpm_config_store_dir=/pnpm-store \
+  pnpm_config_cache_dir=/pnpm-cache \
+  pnpm_config_update_notifier=false \
   COREPACK_HOME=/corepack
 USER node
 WORKDIR /work

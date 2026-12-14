@@ -1,0 +1,5 @@
+#!/bin/sh
+sleep "${1:-3}"
+[ "$(tmux display-message -p -t omp '#{pane_dead}' 2>/dev/null)" = 0 ] && exit 0
+tmux capture-pane -p -t omp -S -60 2>/dev/null
+echo "omp exited with status $(tmux display-message -p -t omp '#{pane_dead_status}' 2>/dev/null || echo unknown)"

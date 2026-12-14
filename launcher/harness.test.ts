@@ -37,6 +37,8 @@ type LocalRuntime = Runtime & {
   containers: Map<string, string>; installs: string[][]; sessions: string[][]; gateway: string; image: string;
 };
 
+const omp = { report: '' };
+
 const localRuntime = (root: string): LocalRuntime => {
   const containers = new Map<string, string>();
   const sessions: string[][] = [];
@@ -49,6 +51,7 @@ const localRuntime = (root: string): LocalRuntime => {
       sessions.push(args);
       return Buffer.alloc(0);
     }
+    if (command === 'harness-omp-alive') return Buffer.from(omp.report);
     if (command === 'harness-verify') return run('sh', ['-c', './do check'], { cwd: work });
     const env = { ...process.env, HOME: join(dir, 'home') };
     const result = spawnSync(command, args, { input, env, cwd: work, maxBuffer: 2 ** 30 });
@@ -221,6 +224,19 @@ describe('start', () => {
     assert.throws(() => h.start({ repo: 'repo' }, { name: 'a' }), /--from <git url>/);
   });
 
+  it('reports what omp printed when it exits right after starting, and keeps the worker to inspect', () => {
+    const { h, remote, runtime, home } = machine();
+    omp.report = 'Error: no model available\nomp exited with status 1';
+    try {
+      assert.throws(() => h.start({ repo: 'repo' }, { from: remote, name: 'a' }),
+        /omp exited in repo\/a right after it started:\nError: no model available\nomp exited with status 1\n.*harness attach repo\/a/s);
+    } finally {
+      omp.report = '';
+    }
+    assert.ok(runtime.containers.has('harness-repo-a'));
+    assert.ok(existsSync(join(home, 'runs/repo/a/run.json')));
+  });
+
   it('says each step as it starts', () => {
     const { h, remote, said } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
@@ -230,6 +246,7 @@ describe('start', () => {
       '… starting worker harness-repo-a at <base>',
       '… omp 19.5.0 and bun 1.4.5 (installed once per version pair)',
       "… Ponytail and dev-skills plugins, the repo's dependencies, then omp in tmux",
+      '… checking omp stays up',
     ]);
   });
 

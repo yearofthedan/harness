@@ -27,13 +27,15 @@ What moves faster arrives when a worker starts:
 - Ponytail and dev-skills at the refs `tools.json` names (`latest` is the default branch), from mirrors under
   `~/.harness/tools/`; each is registered as a local marketplace, so dev-skills installs as `dev-skills@snippets`;
 - the repo's dependencies, from its lockfile, through the shared `harness-pnpm-store` volume, with the pnpm version its
-  `packageManager` names cached by Corepack in the shared `harness-corepack` volume.
+  `packageManager` names cached by Corepack in the shared `harness-corepack` volume, and pnpm's metadata cache, which
+  records a lockfile already checked against its supply-chain policies, in the shared `harness-pnpm-cache` volume.
 
 `run.json` records the omp, Bun, Ponytail and dev-skills versions each worker used, in order.
 
 `refresh` brings a running worker to the versions `tools.json` resolves to now. The checkout, its uncommitted edits and
 the token stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on; omp
-migrates older session files forward. A turn in progress is cut off, so refresh between turns. A worker started on an
+migrates older session files forward. When omp exits right after it starts, `start` and `refresh` print what it left in
+its tmux pane, which stays open for `attach`. A turn in progress is cut off, so refresh between turns. A worker started on an
 older worker image moves to the current one: its container is replaced, while its checkout volume and `~/.omp` (token,
 sessions, lessons) come along.
 

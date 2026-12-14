@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
-import { corepackCache, gateway, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
+import { corepackCache, gateway, pnpmCache, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
 export type Tools = { omp: string; bun: string; ponytail: string; devSkills: string };
@@ -152,6 +152,16 @@ export const harness = (setup: Setup) => {
     runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
   };
 
+  const ompRunning = (id: string, container: string) => {
+    step('checking omp stays up');
+    const report = text(runtime.exec(container, ['harness-omp-alive']));
+    if (report !== '') {
+      throw new Error(`omp exited in ${id} right after it started:\n${report}\n`
+        + `harness attach ${id} shows its pane; omp's own log is under ~/.omp/logs in the worker; `
+        + `harness refresh ${id} starts it again`);
+    }
+  };
+
   const pack = (dir: string) => run('tar', ['-c', '--no-xattrs', '-C', dir, '.']);
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
@@ -164,7 +174,7 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const workerMounts = [`${toolsVolume}:/opt/tools:ro`, pnpmStore, corepackCache];
+  const workerMounts = [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache];
 
   const workers = (): Worker[] => {
     const image = currentImage();
@@ -234,7 +244,7 @@ export const harness = (setup: Setup) => {
       }
       const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
       git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
-      runtime.startRunner(runner, setup.workerImage, [pnpmStore, corepackCache]);
+      runtime.startRunner(runner, setup.workerImage, [pnpmStore, pnpmCache, corepackCache]);
       runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
       const passed = runtime.passes(runner, ['harness-verify']);
       const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };
@@ -327,6 +337,7 @@ export const harness = (setup: Setup) => {
         repo, change, base, image: runtime.imageId(setup.workerImage), session, tools, toolHistory: [tools], state: 'running',
       };
       writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
+      ompRunning(id, container);
       say(`worker ${id} at ${base.slice(0, 7)}, ${summary(tools)}`);
       return id;
     },
@@ -346,6 +357,7 @@ export const harness = (setup: Setup) => {
       const tools = setup.tools();
       deliver(container, tools, record.session);
       save({ ...record, image, tools, toolHistory: [...record.toolHistory, tools] });
+      ompRunning(id, container);
       say(`${id} now runs ${summary(tools)}`);
     },
 

@@ -6,6 +6,7 @@ export const proxy = 'harness-proxy';
 export const gateway = 'harness-gateway';
 export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
 export const corepackCache = 'harness-corepack:/corepack';
+export const pnpmCache = 'harness-pnpm-cache:/pnpm-cache';
 export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 
