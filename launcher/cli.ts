@@ -4,15 +4,16 @@ import { connect } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { harness, type Plugin, type Tools } from './harness.ts';
+import { harness, type Plugin, repoSource, type Tools } from './harness.ts';
 import { doctor, type Probes } from './doctor.ts';
 import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
 import { run, text } from './shell.ts';
 
-const usage = `usage: harness <command> [<repo>/<change>] [options]
+const usage = `usage: harness <command> [arguments] [options]
 
-  start <repo>/<change> [--from <git url>] [--base <rev>] [--detach]
+  start [<repo> | <owner>/<repo>] [--name <change>] [--from <git url>] [--base <rev>] [--detach]
+      without a repo, the one whose checkout you are in; without --name, a generated one
   attach <repo>/<change>
   refresh <repo>/<change>
   list
@@ -20,7 +21,9 @@ const usage = `usage: harness <command> [<repo>/<change>] [options]
   doctor
   finish <repo>/<change> [--yes]
   verify <repo>/<change>
-  publish <repo>/<change> [--branch]`;
+  publish <repo>/<change> [--branch <name>]
+
+A change is <repo>/<change>, or just <change> when no other repo has one of that name.`;
 
 const confirm = (question: string): boolean => {
   process.stdout.write(`${question} [y/N] `);
@@ -35,7 +38,8 @@ const { positionals, values } = parseArgs({
     base: { type: 'string' },
     detach: { type: 'boolean' },
     yes: { type: 'boolean' },
-    branch: { type: 'boolean' },
+    branch: { type: 'string' },
+    name: { type: 'string' },
   },
 });
 const [command, id = ''] = positionals;
@@ -208,8 +212,11 @@ try {
   if (problem) throw new Error(`${problem}. Then harness doctor checks the rest of the setup.`);
   switch (command) {
     case 'start':
-      h.start(id, { from: values.from, base: values.base });
-      if (!values.detach) h.attach(id);
+      {
+        const started = h.start(repoSource(id || undefined, () => text(run('git', ['remote', 'get-url', 'origin'], { quiet: true }))),
+          { from: values.from, base: values.base, name: values.name });
+        if (!values.detach) h.attach(started);
+      }
       break;
     case 'refresh':
       h.refresh(id);

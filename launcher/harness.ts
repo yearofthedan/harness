@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
 import { gateway, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
@@ -46,6 +46,30 @@ export const parse = (id: string): { repo: string; change: string } => {
   return { repo, change };
 };
 
+const adjectives = ['amber', 'brave', 'calm', 'clever', 'eager', 'fuzzy', 'gentle', 'happy', 'hopeful', 'jolly',
+  'keen', 'lively', 'lucky', 'mellow', 'nimble', 'plucky', 'quiet', 'rapid', 'sunny', 'swift', 'tidy', 'witty'];
+const nouns = ['badger', 'comet', 'falcon', 'fern', 'gecko', 'heron', 'koala', 'lynx', 'maple', 'otter', 'panda',
+  'pebble', 'puffin', 'quokka', 'raven', 'robin', 'tiger', 'unicorn', 'walrus', 'willow', 'wombat', 'yak'];
+const pick = (words: string[]) => words[randomInt(words.length)];
+
+export type RepoSource = { repo: string; from?: string };
+
+export const repoSource = (spec: string | undefined, originUrl: () => string): RepoSource => {
+  if (spec) {
+    const [owner, project, ...rest] = spec.split('/');
+    if (project === undefined) return { repo: spec };
+    if (rest.length > 0 || !owner || !project) throw new Error(`${spec} is not a repo: write <repo> or <owner>/<repo>`);
+    return { repo: project.toLowerCase(), from: `https://github.com/${owner}/${project}.git` };
+  }
+  let url: string;
+  try {
+    url = originUrl();
+  } catch {
+    throw new Error('harness start needs a repo: run it inside a checkout with an origin remote, or name one: harness start <repo>');
+  }
+  return { repo: basename(url.replace(/\/+$/, ''), '.git').toLowerCase(), from: url };
+};
+
 const workerAgentFiles =
   'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d lessons sessions implement-next 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';
 
@@ -57,8 +81,36 @@ export const harness = (setup: Setup) => {
   const runDir = (repo: string, change: string) => join(home, 'runs', repo, change);
   const worker = (repo: string, change: string) => `harness-${repo}-${change}`;
 
+  const changes = (): { repo: string; change: string }[] => {
+    const root = join(home, 'runs');
+    if (!existsSync(root)) return [];
+    return run('find', [root, '-mindepth', '3', '-maxdepth', '3', '-name', 'run.json']).toString('utf8').split('\n')
+      .filter(Boolean).map((file) => {
+        const [change = '', repo = ''] = file.split('/').slice(-3, -1).reverse();
+        return { repo, change };
+      });
+  };
+
+  const resolve = (id: string) => {
+    if (id === '') throw new Error('name a change: harness list shows them');
+    if (id.includes('/')) return parse(id);
+    const found = changes().filter(({ change }) => change === id);
+    if (found.length === 1 && found[0]) return found[0];
+    if (found.length > 1) throw new Error(`${id} names a change in ${found.map(({ repo }) => repo).join(' and ')}: write <repo>/${id}`);
+    throw new Error(`no change called ${id}; harness list shows them`);
+  };
+
+  const fresh = (): string => {
+    const taken = new Set(changes().map(({ change }) => change));
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const candidate = `${pick(adjectives)}-${pick(nouns)}`;
+      if (!taken.has(candidate)) return candidate;
+    }
+    throw new Error('could not find a free change name; pass --name');
+  };
+
   const load = (id: string) => {
-    const { repo, change } = parse(id);
+    const { repo, change } = resolve(id);
     const file = join(runDir(repo, change), 'run.json');
     if (!existsSync(file)) throw new Error(`no change called ${id}; harness list shows them`);
     const record: RunRecord = JSON.parse(readFileSync(file, 'utf8'));
@@ -96,20 +148,23 @@ export const harness = (setup: Setup) => {
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
 
   return {
-    start(id: string, options: { from?: string; base?: string } = {}) {
-      const { repo, change } = parse(id);
+    start(source: RepoSource, options: { from?: string; base?: string; name?: string } = {}): string {
+      const { repo } = source;
+      const change = options.name ?? fresh();
+      const id = `${repo}/${change}`;
+      parse(id);
       const dir = runDir(repo, change);
       if (existsSync(dir)) throw new Error(`${id} already exists`);
       if (runtime.state(gateway) !== 'running') throw new Error('the gateway is not running; start it with harness gateway up');
-      const source = fetchMirror(repo, options.from);
-      const base = git(['-C', source, 'rev-parse', '--verify', `${options.base ?? 'main'}^{commit}`]);
+      const mirrorPath = fetchMirror(repo, options.from ?? source.from);
+      const base = git(['-C', mirrorPath, 'rev-parse', '--verify', `${options.base ?? 'main'}^{commit}`]);
       const tools = setup.tools();
       const session = randomUUID();
       const checkout = scratch('start');
       const container = worker(repo, change);
       let admitted = false;
       try {
-        git(['clone', '--quiet', '--no-checkout', source, checkout]);
+        git(['clone', '--quiet', '--no-checkout', mirrorPath, checkout]);
         git(['-C', checkout, 'switch', '--quiet', '-c', change, base]);
         git(['-C', checkout, 'remote', 'remove', 'origin']);
         const token = admit(clients, container, setup.models);
@@ -132,6 +187,7 @@ export const harness = (setup: Setup) => {
       };
       writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
       say(`worker ${id} at ${base.slice(0, 7)}, ${summary(tools)}`);
+      return id;
     },
 
     refresh(id: string) {
@@ -218,7 +274,7 @@ export const harness = (setup: Setup) => {
       }
     },
 
-    publish(id: string, options: { branch?: boolean } = {}) {
+    publish(id: string, options: { branch?: string } = {}) {
       const { record, save, dir, mirror } = load(id);
       fetchMirror(record.repo);
       const main = git(['-C', mirror, 'rev-parse', 'main']);
@@ -232,9 +288,23 @@ export const harness = (setup: Setup) => {
       if (git(['-C', mirror, 'rev-parse', ref]) !== verification.candidate) {
         throw new Error(`${id}'s candidate bundle is not the verified commit ${verification.candidate.slice(0, 7)}`);
       }
-      const target = options.branch ? `refs/heads/${record.change}` : 'refs/heads/main';
+      if (options.branch !== undefined) {
+        try {
+          git(['check-ref-format', '--branch', options.branch], true);
+        } catch {
+          throw new Error(`${options.branch} is not a branch name`);
+        }
+      }
+      const target = options.branch ? `refs/heads/${options.branch}` : 'refs/heads/main';
       const url = git(['-C', mirror, 'config', 'remote.origin.url']);
-      git(['-C', mirror, 'push', '--quiet', url, `${verification.candidate}:${target}`]);
+      try {
+        git(['-C', mirror, 'push', '--quiet', url, `${verification.candidate}:${target}`]);
+      } catch {
+        throw new Error(options.branch
+          ? `${url} refused the push to ${options.branch}; git's message above says why`
+          : `${url} refused the push to main; git's message above says why. A repo that takes changes only by pull `
+            + `request refuses it: harness publish ${id} --branch <name> pushes to a branch instead`);
+      }
       save({ ...record, state: 'published' });
       say(`${id} published ${verification.candidate.slice(0, 7)} to ${target.replace('refs/heads/', '')}`);
     },

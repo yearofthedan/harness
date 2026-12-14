@@ -65,14 +65,24 @@ another runtime, such as `host.docker.internal`.
 ## A change, start to finish
 
 ```sh
-harness start warp/fix-export-surface --from https://github.com/yearofthedan/warp.git   # --from only the first time
+cd ~/code/warp && harness start         # worker warp/hopeful-otter: the repo from this checkout's origin, a generated name
 harness list
-harness attach warp/fix-export-surface        # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
-harness refresh warp/fix-export-surface       # latest tools.json versions, then omp restarts on the same session
-harness finish warp/fix-export-surface        # refuses uncommitted work; exports, then asks before retiring
-harness verify warp/fix-export-surface        # fresh runner: rebase onto current main, then ./do check
-harness publish warp/fix-export-surface       # pushes the verified commit to main; --branch pushes to a branch instead
+harness attach hopeful-otter            # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
+harness refresh hopeful-otter           # latest tools.json versions, then omp restarts on the same session
+harness finish hopeful-otter            # refuses uncommitted work; exports, then asks before retiring
+harness verify hopeful-otter            # fresh runner: rebase onto current main, then ./do check
+harness publish hopeful-otter           # pushes the verified commit to main
+harness publish hopeful-otter --branch 274-fix-export-surface   # or to a branch of that name
 ```
+
+`start` takes the repo from the checkout it runs in, and its `origin` is where the first start clones the mirror from.
+Outside a checkout, name the repo: `harness start warp` for one already mirrored, `harness start yearofthedan/warp` to
+clone it from GitHub, or `--from <git url>` for any other remote. `--name <change>` names the change; otherwise it gets
+a generated name, since a worker often starts before anyone knows what it will change. Every other command takes the
+change's name alone, or `<repo>/<change>` when two repos have a change of that name.
+
+`publish` pushes to `main` unless `--branch` names a branch. A repo whose `main` takes changes only by pull request
+refuses the push, and `publish` then says so; publish to a branch and open the pull request from it.
 
 `finish` writes `change.bundle`, `change.patch` and the agent's lessons and sessions to
 `~/.harness/runs/<repo>/<change>/`. Retiring removes the worker's token from `clients.json`, which the gateway rereads
