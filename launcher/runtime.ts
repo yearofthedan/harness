@@ -26,6 +26,7 @@ export type Runtime = {
   startWorker(container: string, change: string, image: string, mounts: string[]): void;
   startRunner(container: string, image: string, mounts: string[]): void;
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
+  stream(container: string, argv: string[]): void;
   passes(container: string, argv: string[]): boolean;
   attach(container: string): void;
   remove(container: string, options?: { keepVolume?: boolean }): void;
@@ -104,7 +105,8 @@ export const docker = (run: Run): Runtime => ({
     }
   },
   installTools(image, argv) {
-    run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv]);
+    run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv],
+      { terminal: true });
   },
   startWorker(container, change, image, mounts) {
     run('docker', ['volume', 'create', container]);
@@ -117,6 +119,9 @@ export const docker = (run: Run): Runtime => ({
   },
   exec(container, argv, input) {
     return run('docker', ['exec', ...(input === undefined ? [] : ['-i']), container, ...argv], { input });
+  },
+  stream(container, argv) {
+    run('docker', ['exec', container, ...argv], { terminal: true });
   },
   passes(container, argv) {
     try {

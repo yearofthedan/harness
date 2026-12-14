@@ -87,6 +87,7 @@ export const gatewayControl = (setup: GatewaySetup) => {
   };
 
   const catchUp = async (startMissing: boolean) => {
+    say('… checking images, proxy and gateway are current');
     for (const image of [setup.worker, setup.proxy]) {
       if (runtime.ensureImage(image, setup.context)) say(`built ${image.ref}`);
     }

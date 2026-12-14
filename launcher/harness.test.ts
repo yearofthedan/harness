@@ -77,6 +77,9 @@ const localRuntime = (root: string): LocalRuntime => {
     startWorker: create,
     startRunner: create,
     exec: inside,
+    stream(container, argv) {
+      inside(container, argv);
+    },
     passes(container, argv) {
       try {
         inside(container, argv);
@@ -216,6 +219,18 @@ describe('start', () => {
   it('needs --from the first time it meets a repo', () => {
     const { h } = machine();
     assert.throws(() => h.start({ repo: 'repo' }, { name: 'a' }), /--from <git url>/);
+  });
+
+  it('says each step as it starts', () => {
+    const { h, remote, said } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.deepEqual(said.filter((line) => line.startsWith('…')).map((line) => line.replace(/[0-9a-f]{7}$/, '<base>')), [
+      '… cloning the mirror of repo',
+      '… resolving omp, Bun, Ponytail and dev-skills versions',
+      '… starting worker harness-repo-a at <base>',
+      '… omp 19.5.0 and bun 1.4.5 (installed once per version pair)',
+      "… Ponytail and dev-skills plugins, the repo's dependencies, then omp in tmux",
+    ]);
   });
 
   it('names a change when it is not given one, and finds it by that name alone', () => {
