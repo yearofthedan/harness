@@ -9,7 +9,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 
 | Part | Runs | Holds |
 | --- | --- | --- |
-| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, omp with the Ponytail and snippets plugins, its own gateway token |
+| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the Ponytail and snippets plugins, its own gateway token |
 | `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888 |
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
 | `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
@@ -39,8 +39,9 @@ These are installed when a worker starts, so they stay current without an image 
 
 `run.json` records the omp, Bun, Ponytail and snippets versions each worker used, in order.
 
-`refresh` brings a running worker to the versions `tools.json` resolves to now. The checkout, its uncommitted edits and
-the token stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on, and omp
+`refresh` first fetches the repo's mirror, so `git fetch origin` in the worker then sees `main` as of the refresh. It
+then brings the worker to the versions `tools.json` resolves to now. The checkout, its uncommitted edits and the token
+stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on, and omp
 migrates older session files forward. A turn in progress is cut off, so refresh between turns. A worker started on an
 older worker image moves to the current one: its container is replaced, and its checkout volume and `~/.omp` (token,
 sessions, lessons) come along.

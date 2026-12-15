@@ -34,7 +34,8 @@ const origin = (root: string): string => {
 };
 
 type LocalRuntime = Runtime & {
-  containers: Map<string, string>; installs: string[][]; sessions: string[][]; gateway: string; image: string;
+  containers: Map<string, string>; mounts: Map<string, string[]>; installs: string[][]; sessions: string[][]; gateway: string;
+  image: string;
 };
 
 const omp = { report: '' };
@@ -64,8 +65,10 @@ const localRuntime = (root: string): LocalRuntime => {
     mkdirSync(join(dir, 'home'), { recursive: true });
     containers.set(container, dir);
   };
+  const mounts = new Map<string, string[]>();
   return {
     containers,
+    mounts,
     installs: [] as string[][],
     sessions,
     gateway: 'running',
@@ -77,7 +80,10 @@ const localRuntime = (root: string): LocalRuntime => {
     installTools(_image, argv) {
       this.installs.push(argv);
     },
-    startWorker: create,
+    startWorker(container, _change, _image, given) {
+      create(container);
+      mounts.set(container, given);
+    },
     startRunner: create,
     exec: inside,
     stream(container, argv) {
@@ -182,8 +188,14 @@ describe('start', () => {
     assert.equal(git(work('a'), 'branch', '--show-current'), 'a');
     assert.equal(git(work('b'), 'branch', '--show-current'), 'b');
     assert.equal(git(work('a'), 'rev-parse', 'HEAD'), git(work('b'), 'rev-parse', 'HEAD'));
-    assert.equal(git(work('a'), 'remote'), '');
+    assert.equal(git(work('a'), 'remote', 'get-url', 'origin'), '/mirror');
     assert.deepEqual(admitted(clients), ['harness-repo-a', 'harness-repo-b']);
+  });
+
+  it("mounts only the repo's own mirror, read-only, at /mirror", () => {
+    const { h, remote, runtime, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${join(home, 'mirrors', 'repo.git')}:/mirror:ro`));
   });
 
   it('writes the worker its own gateway token, kept only as a digest on the host', () => {
@@ -309,6 +321,17 @@ describe('refresh', () => {
     const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
     assert.equal(record.tools.omp, '19.6.0');
     assert.deepEqual(record.toolHistory.map((tools: { omp: string }) => tools.omp), ['19.5.0', '19.6.0']);
+  });
+
+  it("fetches the repo's mirror, so it holds the upstream main", () => {
+    const { h, remote, root, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const upstream = join(root, 'origin-work');
+    writeFileSync(join(upstream, 'notes.md'), 'two\n');
+    git(upstream, 'commit', '--quiet', '-am', 'second');
+    git(upstream, 'push', '--quiet', remote, 'main');
+    h.refresh('repo/a');
+    assert.equal(git(join(home, 'mirrors', 'repo.git'), 'rev-parse', 'main'), git(upstream, 'rev-parse', 'HEAD'));
   });
 
   it('refuses a worker that has finished', () => {

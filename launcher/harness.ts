@@ -180,7 +180,8 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const workerMounts = [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache];
+  const workerMounts = (repo: string) =>
+    [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache, `${mirror(repo)}:/mirror:ro`];
 
   const workers = (): Worker[] => {
     const image = currentImage();
@@ -333,12 +334,12 @@ export const harness = (setup: Setup) => {
       try {
         git(['clone', '--quiet', '--no-checkout', mirrorPath, checkout]);
         git(['-C', checkout, 'switch', '--quiet', '-c', change, base]);
-        git(['-C', checkout, 'remote', 'remove', 'origin']);
+        git(['-C', checkout, 'remote', 'set-url', 'origin', '/mirror']);
         const token = admit(clients, container, setup.models);
         admitted = true;
         runtime.ensureProxy(setup.proxyImage);
         step(`starting worker ${container} at ${base.slice(0, 7)}`);
-        runtime.startWorker(container, id, setup.workerImage, workerMounts);
+        runtime.startWorker(container, id, setup.workerImage, workerMounts(repo));
         runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
         deliver(container, tools, session);
@@ -362,11 +363,13 @@ export const harness = (setup: Setup) => {
     refresh(id: string) {
       const { record, save, container } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker refreshes`);
+      step(`fetching the mirror of ${record.repo}`);
+      fetchMirror(record.repo);
       const image = runtime.imageId(setup.workerImage);
       if (image !== record.image) {
         const omp = runtime.exec(container, ['sh', '-c', 'tar -c -C "$HOME" .omp']);
         runtime.remove(container, { keepVolume: true });
-        runtime.startWorker(container, `${record.repo}/${record.change}`, setup.workerImage, workerMounts);
+        runtime.startWorker(container, `${record.repo}/${record.change}`, setup.workerImage, workerMounts(record.repo));
         runtime.exec(container, ['sh', '-c', 'tar -x -C "$HOME"'], omp);
         say(`${id} moved to the current worker image; its checkout and omp sessions came along`);
       }

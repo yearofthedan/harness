@@ -4,6 +4,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git python3 tmux \
   && rm -rf /var/lib/apt/lists/*
 RUN npm install -g corepack && corepack enable pnpm
+RUN git config --system safe.directory /mirror
 
 COPY harness/image/worker/omp /opt/harness/omp
 COPY harness/image/worker/bin /usr/local/bin
