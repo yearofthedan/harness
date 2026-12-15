@@ -12,7 +12,8 @@ COPY harness/image/worker/tmux.conf /etc/tmux.conf
 
 RUN mkdir /work /opt/tools /pnpm-store /pnpm-cache /corepack \
   && chown node:node /work /opt/tools /pnpm-store /pnpm-cache /corepack
-ENV HTTP_PROXY=http://harness-proxy:8888 \
+ENV LANG=C.UTF-8 \
+  HTTP_PROXY=http://harness-proxy:8888 \
   HTTPS_PROXY=http://harness-proxy:8888 \
   NO_PROXY=localhost,127.0.0.1,harness-proxy,harness-gateway \
   NODE_USE_ENV_PROXY=1 \

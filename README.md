@@ -15,8 +15,8 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
 | `harness` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
 
-The worker image holds the toolchain: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf), and the
-proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp starts with
+The worker image holds the toolchain: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf), a UTF-8
+locale, and the proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp starts with
 [`image/worker/omp/config.yml`](image/worker/omp/config.yml) as a `--config` overlay, which outranks a checkout's
 `.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json), and a worker's
 omp routes each provider named there through the gateway under that provider's own name.
