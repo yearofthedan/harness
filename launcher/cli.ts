@@ -101,7 +101,7 @@ const tools = (): Tools => ({
   omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp),
   bun: npmVersion('bun', wanted.bun),
   ponytail: commit('ponytail', wanted.ponytail),
-  devSkills: commit('snippets', wanted.devSkills),
+  snippets: commit('snippets', wanted.snippets),
 });
 
 const seedSettings = (): string => {

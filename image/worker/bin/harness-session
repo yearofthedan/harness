@@ -18,6 +18,7 @@ plugin() {
 
 plugin ponytail ponytail@ponytail
 plugin snippets dev-skills@snippets
+plugin snippets dev-mainline@snippets
 cd /work
 if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
 tmux kill-session -t omp 2>/dev/null || true

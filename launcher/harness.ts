@@ -6,7 +6,7 @@ import { admit, revoke, sha256 } from './clients.ts';
 import { corepackCache, gateway, pnpmCache, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
-export type Tools = { omp: string; bun: string; ponytail: string; devSkills: string };
+export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
 export type Plugin = 'ponytail' | 'snippets';
 
 export type Setup = {
@@ -151,10 +151,10 @@ export const harness = (setup: Setup) => {
       runtime.exec(container, ['sh', '-c', `rm -rf "$HOME/${plugin}" && mkdir -p "$HOME/${plugin}" && tar -x -C "$HOME/${plugin}"`],
         setup.archive(plugin, ref));
     unpack('ponytail', tools.ponytail);
-    unpack('snippets', tools.devSkills);
+    unpack('snippets', tools.snippets);
     runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/config.yml"'],
       setup.settings());
-    step('Ponytail and dev-skills plugins, the repo\'s dependencies, then omp in tmux');
+    step('Ponytail and snippets plugins, the repo\'s dependencies, then omp in tmux');
     runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
   };
 
@@ -170,7 +170,7 @@ export const harness = (setup: Setup) => {
 
   const pack = (dir: string) => run('tar', ['-c', '--no-xattrs', '-C', dir, '.']);
   const summary = (tools: Tools) =>
-    `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, dev-skills ${tools.devSkills.slice(0, 7)}`;
+    `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, snippets ${tools.snippets.slice(0, 7)}`;
 
   const currentImage = () => {
     try {
@@ -324,7 +324,7 @@ export const harness = (setup: Setup) => {
       step(`${existsSync(mirror(repo)) ? 'fetching' : 'cloning'} the mirror of ${repo}`);
       const mirrorPath = fetchMirror(repo, options.from ?? source.from);
       const base = git(['-C', mirrorPath, 'rev-parse', '--verify', `${options.base ?? 'main'}^{commit}`]);
-      step('resolving omp, Bun, Ponytail and dev-skills versions');
+      step('resolving omp, Bun, Ponytail and snippets versions');
       const tools = setup.tools();
       const session = randomUUID();
       const checkout = scratch('start');
@@ -370,7 +370,7 @@ export const harness = (setup: Setup) => {
         runtime.exec(container, ['sh', '-c', 'tar -x -C "$HOME"'], omp);
         say(`${id} moved to the current worker image; its checkout and omp sessions came along`);
       }
-      step('resolving omp, Bun, Ponytail and dev-skills versions');
+      step('resolving omp, Bun, Ponytail and snippets versions');
       const tools = setup.tools();
       deliver(container, tools, record.session);
       save({ ...record, image, tools, toolHistory: [...record.toolHistory, tools] });

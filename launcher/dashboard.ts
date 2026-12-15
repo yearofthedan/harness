@@ -41,9 +41,9 @@ const page = (status: number, body: string | Buffer, headers: Record<string, str
   ({ status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers }, body });
 
 const shortTools = (worker: Worker) => {
-  const { omp, bun, ponytail, devSkills } = worker.tools;
+  const { omp, bun, ponytail, snippets } = worker.tools;
   return `omp ${escape(omp)}<br>bun ${escape(bun)}<br>ponytail ${escape(ponytail.slice(0, 7))}<br>`
-    + `dev-skills ${escape(devSkills.slice(0, 7))}`;
+    + `snippets ${escape(snippets.slice(0, 7))}`;
 };
 
 export const dashboard = (setup: DashboardSetup) => {
