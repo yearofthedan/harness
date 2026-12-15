@@ -1,0 +1,21 @@
+{
+  "carry": [
+    "modelRoles",
+    "task",
+    "theme",
+    "symbolPreset",
+    "composer",
+    "statusLine",
+    "display",
+    "hideThinkingBlock",
+    "edit.mode",
+    "extendedContext",
+    "prewalk",
+    "advisor",
+    "session.warnCost"
+  ],
+  "drop": [
+    "modelRoles.speech",
+    "modelRoles.dictation"
+  ]
+}

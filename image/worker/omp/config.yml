@@ -10,3 +10,5 @@ disabledProviders:
   - llama.cpp
 startup:
   setupWizard: false
+update:
+  auto: false

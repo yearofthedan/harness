@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Plugin, repoSource, type Tools } from './harness.ts';
 import { activities, record } from './activity.ts';
@@ -13,6 +13,7 @@ import { doctor, type Probes } from './doctor.ts';
 import { image } from './images.ts';
 import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
+import { carried, yaml } from './settings.ts';
 import { run, text } from './shell.ts';
 
 const usage = `usage: harness <command> [arguments] [options]
@@ -103,6 +104,29 @@ const tools = (): Tools => ({
   devSkills: commit('snippets', wanted.devSkills),
 });
 
+const seedSettings = (): string => {
+  try {
+    const listing = JSON.parse(text(run('omp', ['config', 'list', '--scope', 'global', '--json'], { quiet: true })));
+    return yaml(carried(listing, JSON.parse(readFileSync(join(import.meta.dirname, '..', 'omp-settings.json'), 'utf8'))));
+  } catch {
+    return '';
+  }
+};
+
+const workerSettings = () => {
+  const file = join(home, 'omp', 'config.yml');
+  if (!existsSync(file)) {
+    const seed = seedSettings();
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '# omp settings for every harness worker, yours to edit. The harness overlay\n'
+      + '# (harness/image/worker/omp/config.yml in snippets) outranks them. A worker reads this file when it\n'
+      + '# starts; harness refresh <change> gives a running worker your edits.\n' + seed);
+    say(`${file} holds the omp settings every worker gets; ${seed
+      ? 'it starts from the worker-safe part of your own omp settings' : 'it starts empty'}`);
+  }
+  return readFileSync(file, 'utf8');
+};
+
 const h = harness({
   run,
   tools,
@@ -110,6 +134,7 @@ const h = harness({
   runtime: docker(run),
   home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
+  settings: workerSettings,
   workerImage: workerImage.ref,
   proxyImage: proxyImage.ref,
   confirm,

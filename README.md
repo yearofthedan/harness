@@ -22,6 +22,12 @@ proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp
 worker's omp sends each provider named there to the gateway, keeping the provider's own name, so the gateway can route
 it.
 
+A worker's omp settings are yours, in `~/.harness/omp/config.yml`. The first `start` creates it from the worker-safe
+groups of your own omp settings, as [`omp-settings.json`](omp-settings.json) lists them, and the harness never writes it
+again. Every worker gets that file as its omp config, under the overlay; `harness refresh <change>` gives a running
+worker your edits. Every other host setting stays on the host, since a worker has no microphone, host paths or
+credentials.
+
 What moves faster arrives when a worker starts:
 
 - omp and Bun, at the versions [`tools.json`](tools.json) names (`latest`, or a pinned version), installed once per

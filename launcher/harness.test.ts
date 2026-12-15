@@ -123,6 +123,7 @@ const machine = (answers: boolean[] = []) => {
     run,
     tools: () => ({ ...current }),
     archive: () => run('tar', ['-c', '-C', plugin, '.']),
+    settings: () => 'theme:\n  dark: titanium\n',
     runtime,
     home,
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
@@ -193,6 +194,13 @@ describe('start', () => {
     assert.notEqual(token, '');
     assert.ok(!readFileSync(clients, 'utf8').includes(token));
     assert.match(models, /baseUrl: http:\/\/harness-gateway:4000/);
+  });
+
+  it('writes your worker omp settings as the worker\'s own config', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const config = readFileSync(join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/config.yml'), 'utf8');
+    assert.equal(config, 'theme:\n  dark: titanium\n');
   });
 
   it('routes each granted provider through the gateway under its own name', () => {

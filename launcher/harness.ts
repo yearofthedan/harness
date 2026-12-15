@@ -16,6 +16,7 @@ export type Setup = {
   runtime: Runtime;
   home: string;
   models: string[];
+  settings: () => string;
   workerImage: string;
   proxyImage: string;
   confirm: (question: string) => boolean;
@@ -151,6 +152,8 @@ export const harness = (setup: Setup) => {
         setup.archive(plugin, ref));
     unpack('ponytail', tools.ponytail);
     unpack('snippets', tools.devSkills);
+    runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/config.yml"'],
+      setup.settings());
     step('Ponytail and dev-skills plugins, the repo\'s dependencies, then omp in tmux');
     runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
   };
