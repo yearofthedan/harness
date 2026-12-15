@@ -18,34 +18,34 @@ token. Every other credential stays on the host, and the host pushes only a chan
 The worker image holds the toolchain: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf), and the
 proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp starts with
 [`image/worker/omp/config.yml`](image/worker/omp/config.yml) as a `--config` overlay, which outranks a checkout's
-`.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json), and a
-worker's omp sends each provider named there to the gateway, keeping the provider's own name, so the gateway can route
-it.
+`.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json), and a worker's
+omp routes each provider named there through the gateway under that provider's own name.
 
-A worker's omp settings are yours, in `~/.harness/omp/config.yml`. The first `start` creates it from the worker-safe
-groups of your own omp settings, as [`omp-settings.json`](omp-settings.json) lists them, and the harness never writes it
-again. Every worker gets that file as its omp config, under the overlay; `harness refresh <change>` gives a running
-worker your edits. Every other host setting stays on the host, since a worker has no microphone, host paths or
-credentials.
+Your omp settings for workers live in `~/.harness/omp/config.yml`, and the file is yours to edit. The first `start`
+creates it from the groups of your own omp settings that [`omp-settings.json`](omp-settings.json) lists, which are the
+ones that work in a container; credentials, host paths and speech stay on the host. Every worker gets the file as its
+omp config, under the overlay, and `harness refresh <change>` gives a running worker your edits.
 
-What moves faster arrives when a worker starts:
+These are installed when a worker starts, so they stay current without an image rebuild:
 
 - omp and Bun, at the versions [`tools.json`](tools.json) names (`latest`, or a pinned version), installed once per
   version pair into the `harness-tools` volume, which workers mount read-only;
 - Ponytail and dev-skills at the refs `tools.json` names (`latest` is the default branch), from mirrors under
   `~/.harness/tools/`; each is registered as a local marketplace, so dev-skills installs as `dev-skills@snippets`;
-- the repo's dependencies, from its lockfile, through the shared `harness-pnpm-store` volume, with the pnpm version its
-  `packageManager` names cached by Corepack in the shared `harness-corepack` volume, and pnpm's metadata cache, which
-  records a lockfile already checked against its supply-chain policies, in the shared `harness-pnpm-cache` volume.
+- the repo's dependencies, from its lockfile. Three shared volumes keep this fast: `harness-pnpm-store` holds the
+  packages, `harness-corepack` the pnpm version the repo's `packageManager` names, and `harness-pnpm-cache` pnpm's
+  metadata, which records a lockfile already checked against its supply-chain policies.
 
 `run.json` records the omp, Bun, Ponytail and dev-skills versions each worker used, in order.
 
 `refresh` brings a running worker to the versions `tools.json` resolves to now. The checkout, its uncommitted edits and
-the token stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on; omp
-migrates older session files forward. When omp exits right after it starts, `start` and `refresh` print what it left in
-its tmux pane, which stays open for `attach`. A turn in progress is cut off, so refresh between turns. A worker started on an
-older worker image moves to the current one: its container is replaced, while its checkout volume and `~/.omp` (token,
+the token stay. omp restarts on the worker's own session id (`--session-id`), so the conversation carries on, and omp
+migrates older session files forward. A turn in progress is cut off, so refresh between turns. A worker started on an
+older worker image moves to the current one: its container is replaced, and its checkout volume and `~/.omp` (token,
 sessions, lessons) come along.
+
+When omp exits right after it starts, `start` and `refresh` print what it left in its tmux pane, which stays open for
+`attach`.
 
 ## Setup
 
@@ -96,7 +96,7 @@ harness verify hopeful-otter            # fresh runner: rebase onto current main
 harness publish hopeful-otter           # pushes the verified commit to main
 harness publish hopeful-otter --branch 274-fix-export-surface   # or to a branch of that name
 harness ship hopeful-otter [--branch <name>]                    # finish, verify and publish in one go
-harness discard hopeful-otter          # drops the change: worker, token and record; asks first if work would be lost
+harness discard hopeful-otter           # drops the change: worker, token and record; asks first if work would be lost
 ```
 
 `ship` stops at the first step that fails. It exports the change without retiring the worker, and retires it only once
@@ -125,16 +125,16 @@ uncommitted changes, or when a finished change was never published; `--yes` skip
 `harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. Each change shows
 its state, how long its container has run, the omp, Bun, Ponytail and dev-skills versions it runs and how often it was
 refreshed, a link to each omp session's transcript, and the actions its state allows: refresh, ship and finish while it
-runs; verify, publish and ship once finished; discard at any stage. Discard from the page never drops work that would
-be lost: it can't answer the question, so it keeps the change and says so. An action runs the same `harness` command, and its output appears on the
-page.
+runs; verify, publish and ship once finished; discard at any stage. An action runs the same `harness` command, and its
+output appears on the page. The page can't answer discard's question, so a discard that would lose work keeps the
+change and says so.
 
 A transcript is the session file copied out of the worker, or out of `agent.tar` once the worker has retired, and
 rendered by the host's `omp --export`. The page loads the viewer's scripts from the web.
 
 The link carries a token that the page trades for a cookie, and every action also posts the token. The server answers
-only to `127.0.0.1` and `localhost` and refuses posts from another origin. `ship` and `publish` push with your git login,
-so no other page in your browser can start them.
+only to `127.0.0.1` and `localhost` and accepts posts only from its own origin. `ship` and `publish` push with your git
+login, so only this page can start them.
 
 ## Tests
 
