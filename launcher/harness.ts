@@ -78,7 +78,7 @@ export const repoSource = (spec: string | undefined, originUrl: () => string): R
 };
 
 const workerAgentFiles =
-  'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d lessons sessions implement-next 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';
+  'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d lessons sessions implement 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';
 
 export const harness = (setup: Setup) => {
   const { run, runtime, home, say } = setup;
