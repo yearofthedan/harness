@@ -18,7 +18,9 @@ token. Every other credential stays on the host, and the host pushes only a chan
 The worker image holds the toolchain: Node, git, pnpm, tmux and its [`tmux.conf`](image/worker/tmux.conf), and the
 proxy settings ([`image/worker/Containerfile`](image/worker/Containerfile)). omp starts with
 [`image/worker/omp/config.yml`](image/worker/omp/config.yml) as a `--config` overlay, which outranks a checkout's
-`.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json).
+`.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json), and a
+worker's omp sends each provider named there to the gateway, keeping the provider's own name, so the gateway can route
+it.
 
 What moves faster arrives when a worker starts:
 

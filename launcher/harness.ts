@@ -135,8 +135,11 @@ export const harness = (setup: Setup) => {
 
   const scratch = (prefix: string) => mkdtempSync(join(tmpdir(), `harness-${prefix}-`));
 
-  const workerModels = (token: string) =>
-    `providers:\n  harness:\n    transport: pi-native\n    baseUrl: http://${gateway}:4000\n    apiKey: ${token}\n`;
+  const workerModels = (token: string) => {
+    const providers = [...new Set(setup.models.map((grant) => grant.split('/')[0]))];
+    return `providers:\n${providers.map((provider) =>
+      `  ${provider}:\n    transport: pi-native\n    baseUrl: http://${gateway}:4000\n    apiKey: ${token}\n`).join('')}`;
+  };
 
   const toolsDir = (tools: Tools) => `omp-${tools.omp}-bun-${tools.bun}`;
 

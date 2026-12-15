@@ -125,7 +125,7 @@ const machine = (answers: boolean[] = []) => {
     archive: () => run('tar', ['-c', '-C', plugin, '.']),
     runtime,
     home,
-    models: ['anthropic/*'],
+    models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
     workerImage: 'worker',
     proxyImage: 'proxy',
     confirm: () => answers.shift() ?? false,
@@ -193,6 +193,14 @@ describe('start', () => {
     assert.notEqual(token, '');
     assert.ok(!readFileSync(clients, 'utf8').includes(token));
     assert.match(models, /baseUrl: http:\/\/harness-gateway:4000/);
+  });
+
+  it('routes each granted provider through the gateway under its own name', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const models = readFileSync(join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/models.yml'), 'utf8');
+    assert.deepEqual([...models.matchAll(/^ {2}(\S+):$/gm)].map((match) => match[1]), ['anthropic', 'openrouter']);
+    assert.equal([...models.matchAll(/transport: pi-native/g)].length, 2);
   });
 
   it('refuses to start a worker while the gateway is down', () => {
