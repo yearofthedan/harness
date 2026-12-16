@@ -35,7 +35,7 @@ const origin = (root: string): string => {
 
 type LocalRuntime = Runtime & {
   containers: Map<string, string>; mounts: Map<string, string[]>; installs: string[][]; sessions: string[][]; gateway: string;
-  image: string; killed: Set<string>;
+  image: string; killed: Set<string>; stopped: Set<string>; attached: string[];
 };
 
 const omp = { report: '' };
@@ -68,17 +68,21 @@ const localRuntime = (root: string): LocalRuntime => {
   const mounts = new Map<string, string[]>();
   const changes = new Map<string, string>();
   const killed = new Set<string>();
+  const stopped = new Set<string>();
+  const state = (container: string) => stopped.has(container) ? 'exited' : 'running';
   return {
     containers,
     mounts,
     killed,
+    stopped,
+    attached: [] as string[],
     installs: [] as string[][],
     sessions,
     gateway: 'running',
     ensureProxy: () => 'kept' as const,
     startGateway() {},
     state(container) {
-      return container === 'harness-gateway' ? this.gateway : containers.has(container) ? 'running' : undefined;
+      return container === 'harness-gateway' ? this.gateway : containers.has(container) ? state(container) : undefined;
     },
     installTools(_image, argv) {
       this.installs.push(argv);
@@ -89,6 +93,10 @@ const localRuntime = (root: string): LocalRuntime => {
       mounts.set(container, given);
     },
     startRunner: create,
+    start(container) {
+      stopped.delete(container);
+      killed.delete(container);
+    },
     exec: inside,
     stream(container, argv) {
       inside(container, argv);
@@ -101,14 +109,16 @@ const localRuntime = (root: string): LocalRuntime => {
         return false;
       }
     },
-    attach() {},
+    attach(container) {
+      this.attached.push(container);
+    },
     remove(container, options = {}) {
       const dir = containers.get(container);
       if (dir) rmSync(options.keepVolume ? join(dir, 'home') : dir, { recursive: true, force: true });
       containers.delete(container);
     },
     list() {
-      return [...containers.keys()].map((name) => ({ change: changes.get(name) ?? name, state: 'running', oomKilled: killed.has(name) }));
+      return [...containers.keys()].map((name) => ({ change: changes.get(name) ?? name, state: state(name), oomKilled: killed.has(name) }));
     },
     image: 'sha256:image',
     imageId() {
@@ -533,13 +543,66 @@ describe('workers', () => {
     assert.deepEqual(h.sessions('a'), ['sessions/--work--/2026_abc.jsonl']);
   });
 
-  it('reports a worker whose container lost a process to the kernel for lack of memory', () => {
+  it('reports a worker that lost a process for lack of memory', () => {
     const { h, remote, runtime } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     assert.equal(h.workers()[0]?.oomKilled, false);
     runtime.killed.add('harness-repo-a');
     assert.equal(h.workers()[0]?.oomKilled, true);
     assert.match(h.list()[0] ?? '', /killed for lack of memory; give the container runtime more memory/);
+  });
+});
+
+describe('a stopped worker', () => {
+  const stopped = () => {
+    const found = machine();
+    found.h.start({ repo: 'repo' }, { from: found.remote, name: 'a' });
+    found.runtime.stopped.add('harness-repo-a');
+    return found;
+  };
+
+  it('shows as stopped, pointing to attach', () => {
+    assert.match(stopped().h.list()[0] ?? '', /^repo\/a\tstopped \(harness attach starts it\)\t/);
+  });
+
+  it('attach reports a kill for lack of memory before starting it', () => {
+    const { h, runtime, said } = stopped();
+    runtime.killed.add('harness-repo-a');
+    h.attach('a');
+    assert.ok(said.includes('repo/a: a process was killed for lack of memory; give the container runtime more memory'));
+  });
+
+  it('attach starts it, then omp on the same session, then attaches', () => {
+    const { h, runtime } = stopped();
+    const [session] = runtime.sessions;
+    h.attach('a');
+    assert.equal(runtime.state('harness-repo-a'), 'running');
+    assert.deepEqual(runtime.sessions.at(-1), session);
+    assert.deepEqual(runtime.attached, ['harness-repo-a']);
+  });
+
+  it('is started by refresh', () => {
+    const { h, runtime } = stopped();
+    h.refresh('a');
+    assert.equal(runtime.state('harness-repo-a'), 'running');
+  });
+});
+
+describe('attach', () => {
+  it('leaves omp alone on a worker that is running', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const started = runtime.sessions.length;
+    h.attach('a');
+    assert.equal(runtime.sessions.length, started);
+    assert.deepEqual(runtime.attached, ['harness-repo-a']);
+  });
+
+  it('names discard when the worker container is gone', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    runtime.containers.delete('harness-repo-a');
+    assert.throws(() => h.attach('a'), /the worker container of repo\/a is gone; harness discard repo\/a/);
   });
 });
 

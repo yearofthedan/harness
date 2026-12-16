@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Activity } from './activity.ts';
-import { oomKilledNote, stepPrefix, type Worker } from './harness.ts';
+import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './harness.ts';
 
 
 export type DashboardSetup = {
@@ -73,7 +73,7 @@ export const dashboard = (setup: DashboardSetup) => {
       `<a href="/transcript?change=${encodeURIComponent(worker.id)}&amp;session=${encodeURIComponent(session)}">`
       + `${escape(session.split('/').at(-1) ?? session)}</a>`).join('<br>');
     return `<tr><td><b>${escape(worker.id)}</b><br><small>from ${escape(worker.base.slice(0, 7))}</small></td>`
-      + `<td>${escape(worker.state)}${worker.oldImage ? '<br><small>old image: refresh moves it</small>' : ''}`
+      + `<td>${escape(worker.state)}${worker.state === 'stopped' ? `<br><small>${stoppedNote}</small>` : ''}${worker.oldImage ? '<br><small>old image: refresh moves it</small>' : ''}`
       + `${worker.oomKilled ? `<br><small>${oomKilledNote}</small>` : ''}</td><td>${escape(worker.age ?? '')}</td><td>${shortTools(worker)}`
       + `${worker.toolHistory.length > 1 ? `<br><small>refreshed ${worker.toolHistory.length - 1}×</small>` : ''}</td>`
       + `<td>${links || '<small>none yet</small>'}</td><td>${buttons}</td></tr>`;

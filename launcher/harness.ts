@@ -40,6 +40,8 @@ export type Worker = {
   oomKilled: boolean;
 };
 
+export const stoppedNote = 'harness attach starts it';
+
 export const oomKilledNote = 'a process was killed for lack of memory; give the container runtime more memory';
 
 type Verification = { candidate: string; main: string; image: string; passed: boolean };
@@ -171,6 +173,16 @@ export const harness = (setup: Setup) => {
     }
   };
 
+  const startIfStopped = (id: string, container: string): boolean => {
+    const state = runtime.state(container);
+    if (state === undefined) throw new Error(`the worker container of ${id} is gone; harness discard ${id} drops the change`);
+    if (state === 'running') return false;
+    if (runtime.list().find((found) => found.change === id)?.oomKilled) say(`${id}: ${oomKilledNote}`);
+    step(`starting the stopped worker ${id}`);
+    runtime.start(container);
+    return true;
+  };
+
   const pack = (dir: string) => run('tar', ['-c', '--no-xattrs', '-C', dir, '.']);
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, snippets ${tools.snippets.slice(0, 7)}`;
@@ -193,7 +205,8 @@ export const harness = (setup: Setup) => {
       const record: RunRecord = JSON.parse(readFileSync(join(runDir(repo, change), 'run.json'), 'utf8'));
       const id = `${repo}/${change}`;
       const container = containers.get(id);
-      const state = record.state === 'running' ? (container?.state ?? 'missing') : record.state;
+      const state = record.state !== 'running' ? record.state
+        : container === undefined ? 'missing' : container.state === 'exited' ? 'stopped' : container.state;
       const oldImage = record.state === 'running' && image !== undefined && record.image !== image;
       return {
         id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory, oldImage,
@@ -369,6 +382,7 @@ export const harness = (setup: Setup) => {
     refresh(id: string) {
       const { record, save, container } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker refreshes`);
+      startIfStopped(`${record.repo}/${record.change}`, container);
       step(`fetching the mirror of ${record.repo}`);
       fetchMirror(record.repo);
       const image = runtime.imageId(setup.workerImage);
@@ -388,12 +402,19 @@ export const harness = (setup: Setup) => {
     },
 
     attach(id: string) {
-      runtime.attach(load(id).container);
+      const { record, container } = load(id);
+      if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker has a session to attach to`);
+      if (startIfStopped(`${record.repo}/${record.change}`, container)) {
+        step(`restarting omp ${record.tools.omp} on its session`);
+        runtime.stream(container, ['harness-session', record.session, toolsDir(record.tools)]);
+        ompRunning(id, container);
+      }
+      runtime.attach(container);
     },
 
     list(): string[] {
       return workers().map(({ id, state, base, oldImage, oomKilled }) =>
-        `${id}\t${state}${oldImage ? ' (old image: harness refresh moves it)' : ''}`
+        `${id}\t${state}${state === 'stopped' ? ` (${stoppedNote})` : ''}${oldImage ? ' (old image: harness refresh moves it)' : ''}`
         + `${oomKilled ? ` (${oomKilledNote})` : ''}\t${base.slice(0, 7)}`);
     },
 

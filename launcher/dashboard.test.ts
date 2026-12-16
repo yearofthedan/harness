@@ -6,15 +6,16 @@ import type { Worker } from './harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
 const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true };
+const stopped: Worker = { id: 'warp/quiet-fern', state: 'stopped', base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false };
 const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false };
 
-const board = (runs: Activity[] = [], live: number[] = []) => {
+const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, finished]) => {
   const spawned: string[][] = [];
   const clock = 20_000;
   const control = dashboard({
     token: 'secret',
     port: 7777,
-    workers: () => [running, finished],
+    workers: () => workers,
     gateway: async () => ['broker running, pid 501', 'gateway harness-gateway running'],
     sessions: (id) => (id === running.id ? ['sessions/--work--/2026_abc.jsonl'] : []),
     transcript: () => Buffer.from('<html>transcript</html>'),
@@ -37,6 +38,11 @@ const board = (runs: Activity[] = [], live: number[] = []) => {
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
 describe('dashboard', () => {
+  it('points a stopped worker to harness attach', async () => {
+    const body = String((await board([], [], [stopped]).ask('GET', '/')).body);
+    assert.match(body, /stopped<br><small>harness attach starts it<\/small>/);
+  });
+
   it('trades the printed link for a cookie, and refuses a browser without it', async () => {
     const { ask } = board();
     const first = await ask('GET', '/?token=secret', { headers: { cookie: undefined } });

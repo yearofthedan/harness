@@ -27,6 +27,7 @@ export type Runtime = {
   installTools(image: string, argv: string[]): void;
   startWorker(container: string, change: string, image: string, mounts: string[]): void;
   startRunner(container: string, image: string, mounts: string[]): void;
+  start(container: string): void;
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
   stream(container: string, argv: string[]): void;
   passes(container: string, argv: string[]): boolean;
@@ -124,6 +125,9 @@ export const docker = (run: Run): Runtime => ({
   startRunner(container, image, mounts) {
     run('docker', ['run', '-d', '--name', container, '--network', network,
       ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
+  },
+  start(container) {
+    run('docker', ['start', container], { quiet: true });
   },
   exec(container, argv, input) {
     return run('docker', ['exec', ...(input === undefined ? [] : ['-i']), container, ...argv], { input });

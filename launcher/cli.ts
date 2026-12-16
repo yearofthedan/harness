@@ -20,7 +20,7 @@ const usage = `usage: harness <command> [arguments] [options]
 
   start [<repo> | <owner>/<repo>] [--name <change>] [--from <git url>] [--base <rev>] [--detach]
       without a repo, the one whose checkout you are in; without --name, a generated one
-  attach <repo>/<change>
+  attach <repo>/<change>                      starts a stopped worker and its omp session first
   refresh <repo>/<change>
   list
   gateway up|down|status

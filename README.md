@@ -69,6 +69,7 @@ Each image is tagged with a hash of the files it is built from, such as `harness
 launcher knows which image its own code expects. `gateway up`, `start` and `dashboard` build an image that is missing
 and replace a proxy or gateway container that runs an older image, or a gateway on another omp, and say what they did.
 Running workers are left alone: `harness list` and the dashboard mark one on an older image, and `refresh` moves it.
+They also mark a worker that lost a process for lack of memory, and one whose container has stopped.
 
 `harness upgrade` pulls this checkout of snippets (fast-forward only) and then does the same catch-up.
 
@@ -81,8 +82,7 @@ any OAuth refresh in flight. `start` refuses while the gateway is down.
 
 `harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker on
 the host, docker, workers that lost a process for lack of memory, the images, the proxy and gateway containers, and,
-from a throwaway worker, that the registry and gateway are reachable while other hosts are not. `harness list` and the
-dashboard also mark a worker in which the kernel killed a process for lack of memory.
+from a throwaway worker, that the registry and gateway are reachable while other hosts are not.
 
 The gateway reaches the broker at `host.lima.internal`, Colima's name for the Mac's loopback. Set `HARNESS_HOST` for
 another runtime, such as `host.docker.internal`.
@@ -93,6 +93,7 @@ another runtime, such as `host.docker.internal`.
 cd ~/code/warp && harness start         # worker warp/hopeful-otter: the repo from this checkout's origin, a generated name
 harness list
 harness attach hopeful-otter            # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
+                                        # starts a stopped worker and its omp session first
 harness refresh hopeful-otter           # latest tools.json versions, then omp restarts on the same session
 harness finish hopeful-otter            # refuses uncommitted work; exports, then asks before retiring
 harness verify hopeful-otter            # fresh runner: rebase onto current main, then ./do check
