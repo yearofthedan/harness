@@ -288,6 +288,7 @@ describe('start', () => {
       '… cloning the mirror of repo',
       '… resolving omp, Bun, Ponytail and snippets versions',
       '… starting worker harness-repo-a at <base>',
+      '… the worker commits as Dan <dan@example.com>',
       '… omp 19.5.0 and bun 1.4.5 (installed once per version pair)',
       "… Ponytail and snippets plugins, the repo's dependencies, then omp in tmux",
       '… checking omp stays up',
