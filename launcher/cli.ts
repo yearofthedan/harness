@@ -11,6 +11,7 @@ import { activities, record } from './activity.ts';
 import { dashboard } from './dashboard.ts';
 import { doctor, type Probes } from './doctor.ts';
 import { image } from './images.ts';
+import { confirm } from './prompt.ts';
 import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
 import { carried, yaml } from './settings.ts';
@@ -34,12 +35,6 @@ const usage = `usage: harness <command> [arguments] [options]
   dashboard [--port <port>]                   a page on 127.0.0.1 showing each change, with its actions
 
 A change is <repo>/<change>, or just <change> when no other repo has one of that name.`;
-
-const confirm = (question: string): boolean => {
-  process.stdout.write(`${question} [y/N] `);
-  const answer = readFileSync(0, 'utf8').split('\n')[0] ?? '';
-  return /^y(es)?$/i.test(answer.trim());
-};
 
 const parsed = (() => {
   try {

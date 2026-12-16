@@ -276,7 +276,9 @@ export const harness = (setup: Setup) => {
 
   const retire = (id: string, digest: string) => {
     const { record, save, container } = load(id);
+    step(`revoking the gateway token of ${id}`);
     revoke(clients, container);
+    step(`removing worker ${container}`);
     runtime.remove(container);
     save({ ...record, state: 'finished', bundleSha256: digest });
     say(`${id} retired`);
