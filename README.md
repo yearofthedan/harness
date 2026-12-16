@@ -55,7 +55,7 @@ The host needs Node 26, git, omp, and the docker CLI talking to a running contai
 
 ```sh
 brew install colima docker
-colima start --runtime docker
+colima start --runtime docker --memory 6   # GiB; harness doctor fails under 4
 ```
 
 ```sh
@@ -80,8 +80,8 @@ gateway runs from the omp version [`tools.json`](tools.json) names, in a contain
 any OAuth refresh in flight. `start` refuses while the gateway is down.
 
 `harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker on
-the host, docker and the images, the proxy and gateway containers, and, from a throwaway worker, that the registry and
-gateway are reachable while other hosts are not.
+the host, docker, the runtime's memory and the images, the proxy and gateway containers, and, from a throwaway worker,
+that the registry and gateway are reachable while other hosts are not.
 
 The gateway reaches the broker at `host.lima.internal`, Colima's name for the Mac's loopback. Set `HARNESS_HOST` for
 another runtime, such as `host.docker.internal`.

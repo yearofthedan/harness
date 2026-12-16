@@ -241,6 +241,7 @@ const probes: Probes = {
       return undefined;
     }
   },
+  memory: () => Number(text(run('docker', ['info', '--format', '{{.MemTotal}}']))),
   broker: () => control.broker(),
   gateway: () => docker(run).state(gateway),
   clients: () => {
