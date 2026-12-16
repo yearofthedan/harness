@@ -4,6 +4,7 @@ import { doctor, type Probes } from './doctor.ts';
 
 const healthy = (): Probes => ({
   node: '26.15.0',
+  identity: () => undefined,
   docker: () => undefined,
   missingImages: () => [],
   oomKilledWorkers: () => [],
@@ -25,6 +26,10 @@ describe('doctor', () => {
   it('names the workers that lost a process for lack of memory', async () => {
     assert.deepEqual(await failures({ ...healthy(), oomKilledWorkers: () => ['repo/a', 'repo/b'] }),
       ['repo/a, repo/b: a process was killed for lack of memory; give the container runtime more memory']);
+  });
+
+  it('fails when git on this machine has no identity for workers to commit as', async () => {
+    assert.deepEqual(await failures({ ...healthy(), identity: () => 'no identity' }), ['no identity']);
   });
 
   it('sends a broker that is not running to harness gateway up', async () => {

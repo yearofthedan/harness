@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { admitted } from './clients.ts';
-import { harness, parse, repoSource } from './harness.ts';
+import { harness, type Identity, parse, repoSource } from './harness.ts';
 import type { Runtime } from './runtime.ts';
 import { run, text } from './shell.ts';
 
@@ -130,6 +130,7 @@ const localRuntime = (root: string): LocalRuntime => {
 };
 
 const machine = (answers: boolean[] = []) => {
+  const author: { current: Identity | undefined } = { current: { name: 'Dan', email: 'dan@example.com' } };
   const root = mkdtempSync(join(tmpdir(), 'harness-test-'));
   const remote = origin(root);
   const runtime = localRuntime(root);
@@ -144,6 +145,7 @@ const machine = (answers: boolean[] = []) => {
     tools: () => ({ ...current }),
     archive: () => run('tar', ['-c', '-C', plugin, '.']),
     settings: () => 'theme:\n  dark: titanium\n',
+    identity: () => author.current,
     runtime,
     home,
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
@@ -157,7 +159,7 @@ const machine = (answers: boolean[] = []) => {
     writeFileSync(join(work(change), 'notes.md'), content);
     git(work(change), 'commit', '--quiet', '-am', `edit for ${change}`);
   };
-  return { root, remote, runtime, said, home, h, work, commit, current, clients: join(home, 'gateway', 'clients.json') };
+  return { root, remote, runtime, said, home, h, work, commit, current, author, clients: join(home, 'gateway', 'clients.json') };
 };
 
 describe('repoSource', () => {
@@ -550,6 +552,39 @@ describe('workers', () => {
     runtime.killed.add('harness-repo-a');
     assert.equal(h.workers()[0]?.oomKilled, true);
     assert.match(h.list()[0] ?? '', /killed for lack of memory; give the container runtime more memory/);
+  });
+});
+
+describe('git identity', () => {
+  const identityOf = (work: string) =>
+    ['user.name', 'user.email'].map((key) => text(run('git', ['-C', work, 'config', '--local', '--get', key])));
+
+  it('start makes the worker commit as the host git identity', () => {
+    const { h, remote, work } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.deepEqual(identityOf(work('a')), ['Dan', 'dan@example.com']);
+  });
+
+  it('refresh brings a changed host identity into the worker', () => {
+    const { h, remote, work, author } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    author.current = { name: 'Dana', email: 'dana@example.com' };
+    h.refresh('a');
+    assert.deepEqual(identityOf(work('a')), ['Dana', 'dana@example.com']);
+  });
+
+  it('start refuses, before starting a worker, when the host has no identity', () => {
+    const { h, remote, runtime, author } = machine();
+    author.current = undefined;
+    assert.throws(() => h.start({ repo: 'repo' }, { from: remote, name: 'a' }), /missing user\.name or user\.email/);
+    assert.equal(runtime.containers.size, 0);
+  });
+
+  it('refresh refuses when the host has no identity', () => {
+    const { h, remote, author } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    author.current = undefined;
+    assert.throws(() => h.refresh('a'), /missing user\.name or user\.email/);
   });
 });
 

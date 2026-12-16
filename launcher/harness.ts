@@ -17,11 +17,17 @@ export type Setup = {
   home: string;
   models: string[];
   settings: () => string;
+  identity: () => Identity | undefined;
   workerImage: string;
   proxyImage: string;
   confirm: (question: string) => boolean;
   say: (line: string) => void;
 };
+
+export type Identity = { name: string; email: string };
+
+export const missingIdentityFix = 'git on this machine is missing user.name or user.email, and a worker commits as you. '
+  + 'Run: git config --global user.name "Your Name" && git config --global user.email you@example.com';
 
 type RunRecord = {
   repo: string;
@@ -161,6 +167,17 @@ export const harness = (setup: Setup) => {
       setup.settings());
     step('Ponytail and snippets plugins, the repo\'s dependencies, then omp in tmux');
     runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
+  };
+
+  const requireIdentity = (): Identity => {
+    const found = setup.identity();
+    if (!found) throw new Error(missingIdentityFix);
+    return found;
+  };
+
+  const commitAs = (container: string, { name, email }: Identity) => {
+    runtime.exec(container, ['git', '-C', '/work', 'config', 'user.name', name]);
+    runtime.exec(container, ['git', '-C', '/work', 'config', 'user.email', email]);
   };
 
   const ompRunning = (id: string, container: string) => {
@@ -341,6 +358,7 @@ export const harness = (setup: Setup) => {
       const dir = runDir(repo, change);
       if (existsSync(dir)) throw new Error(`${id} already exists`);
       if (runtime.state(gateway) !== 'running') throw new Error('the gateway is not running; start it with harness gateway up');
+      const author = requireIdentity();
       step(`${existsSync(mirror(repo)) ? 'fetching' : 'cloning'} the mirror of ${repo}`);
       const mirrorPath = fetchMirror(repo, options.from ?? source.from);
       const base = git(['-C', mirrorPath, 'rev-parse', '--verify', `${options.base ?? 'main'}^{commit}`]);
@@ -360,6 +378,7 @@ export const harness = (setup: Setup) => {
         step(`starting worker ${container} at ${base.slice(0, 7)}`);
         runtime.startWorker(container, id, setup.workerImage, workerMounts(repo));
         runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
+        commitAs(container, author);
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
         deliver(container, tools, session);
       } catch (error) {
@@ -382,7 +401,9 @@ export const harness = (setup: Setup) => {
     refresh(id: string) {
       const { record, save, container } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker refreshes`);
+      const author = requireIdentity();
       startIfStopped(`${record.repo}/${record.change}`, container);
+      commitAs(container, author);
       step(`fetching the mirror of ${record.repo}`);
       fetchMirror(record.repo);
       const image = runtime.imageId(setup.workerImage);

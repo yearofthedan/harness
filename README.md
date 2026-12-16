@@ -26,6 +26,9 @@ creates it from the groups of your own omp settings that [`omp-settings.json`](o
 ones that work in a container; credentials, host paths and speech stay on the host. Every worker gets the file as its
 omp config, under the overlay, and `harness refresh <change>` gives a running worker your edits.
 
+A worker commits as you: `start` and `refresh` copy your host's git `user.name` and `user.email` into the worker
+checkout's git config, and both refuse while either is unset.
+
 These are installed when a worker starts, so they stay current without an image rebuild:
 
 - omp and Bun, at the versions [`tools.json`](tools.json) names (`latest`, or a pinned version), installed once per
@@ -80,9 +83,10 @@ gateway runs from the omp version [`tools.json`](tools.json) names, in a contain
 `harness gateway status` shows both, and `harness gateway down` removes the gateway and stops the broker, after it saves
 any OAuth refresh in flight. `start` refuses while the gateway is down.
 
-`harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker on
-the host, docker, workers that lost a process for lack of memory, the images, the proxy and gateway containers, and,
-from a throwaway worker, that the registry and gateway are reachable while other hosts are not.
+`harness doctor` checks each part a worker depends on and names the fix for any that fails: Node, omp, the broker on the
+host, its git `user.name` and `user.email`, docker, workers that lost a process for lack of memory, the images, the
+proxy and gateway containers, and, from a throwaway worker, that the registry and gateway are reachable while other
+hosts are not.
 
 The gateway reaches the broker at `host.lima.internal`, Colima's name for the Mac's loopback. Set `HARNESS_HOST` for
 another runtime, such as `host.docker.internal`.

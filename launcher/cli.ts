@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { harness, type Plugin, repoSource, type Tools } from './harness.ts';
+import { harness, type Identity, missingIdentityFix, type Plugin, repoSource, type Tools } from './harness.ts';
 import { activities, record } from './activity.ts';
 import { dashboard } from './dashboard.ts';
 import { doctor, type Probes } from './doctor.ts';
@@ -127,6 +127,16 @@ const workerSettings = () => {
   return readFileSync(file, 'utf8');
 };
 
+const hostIdentity = (): Identity | undefined => {
+  try {
+    const setting = (key: string) => text(run('git', ['config', '--get', key], { quiet: true }));
+    const identity = { name: setting('user.name'), email: setting('user.email') };
+    return identity.name && identity.email ? identity : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const h = harness({
   run,
   tools,
@@ -135,6 +145,7 @@ const h = harness({
   home,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
   settings: workerSettings,
+  identity: hostIdentity,
   workerImage: workerImage.ref,
   proxyImage: proxyImage.ref,
   confirm,
@@ -225,6 +236,7 @@ console.log(JSON.stringify({
 
 const probes: Probes = {
   node: process.versions.node,
+  identity: () => hostIdentity() ? undefined : missingIdentityFix,
   docker: () => dockerProblem(run),
   oomKilledWorkers: () => h.workers().filter((worker) => worker.oomKilled).map((worker) => worker.id),
   missingImages: () => [workerImage.ref, proxyImage.ref].filter((ref) => {

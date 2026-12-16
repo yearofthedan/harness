@@ -7,6 +7,7 @@ export type Reach = number | string;
 
 export type Probes = {
   node: string;
+  identity(): string | undefined;
   docker(): string | undefined;
   missingImages(): string[];
   oomKilledWorkers(): string[];
@@ -33,6 +34,8 @@ export const doctor = async (probe: Probes): Promise<Line[]> => {
     : broker.state === 'other' ? fail(`127.0.0.1:${brokerPort} is held by ${broker.pid ? `pid ${broker.pid}` : 'a process'} `
       + 'that harness did not start. Stop it, then run: harness gateway up')
     : fail(`auth broker not running on 127.0.0.1:${brokerPort}. Run: harness gateway up`));
+  const identity = probe.identity();
+  lines.push(identity ? fail(identity) : ok('git on this machine has a user.name and user.email for workers to commit as'));
   const clients = probe.clients();
   lines.push(clients ? fail(clients) : ok('gateway client list parses'));
 
