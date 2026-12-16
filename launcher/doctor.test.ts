@@ -9,6 +9,7 @@ const healthy = (): Probes => ({
   missingImages: () => [],
   oomKilledWorkers: () => [],
   omp: () => '19.5.1',
+  devcontainer: () => '0.93.0',
   broker: async () => ({ state: 'harness', pid: 501 }),
   gateway: () => 'running',
   clients: () => undefined,
@@ -26,6 +27,11 @@ describe('doctor', () => {
   it('names the workers that lost a process for lack of memory', async () => {
     assert.deepEqual(await failures({ ...healthy(), oomKilledWorkers: () => ['repo/a', 'repo/b'] }),
       ['repo/a, repo/b: a process was killed for lack of memory; give the container runtime more memory']);
+  });
+
+  it('fails when the devcontainer CLI does not run', async () => {
+    assert.deepEqual(await failures({ ...healthy(), devcontainer: () => undefined }),
+      ["npx could not run @devcontainers/cli@0.93.0, which builds each repo's environment; check that npx is on the PATH and this Mac reaches registry.npmjs.org"]);
   });
 
   it('fails when git on this machine has no identity for workers to commit as', async () => {

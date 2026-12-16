@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { admitted } from './clients.ts';
 import { harness, type Identity, parse, repoSource } from './harness.ts';
-import type { Runtime } from './runtime.ts';
+import type { Command } from './environment.ts';
+import type { Forward, Runtime } from './runtime.ts';
 import { run, text } from './shell.ts';
 
 const identity = {
@@ -35,7 +36,8 @@ const origin = (root: string): string => {
 
 type LocalRuntime = Runtime & {
   containers: Map<string, string>; mounts: Map<string, string[]>; installs: string[][]; sessions: string[][]; gateway: string;
-  image: string; killed: Set<string>; stopped: Set<string>; attached: string[];
+  image: string; killed: Set<string>; stopped: Set<string>; attached: string[]; images: Map<string, string>;
+  relays: Map<string, Forward[]>; ran: string[][]; taken: Set<number>;
 };
 
 const omp = { report: '' };
@@ -43,6 +45,10 @@ const omp = { report: '' };
 const localRuntime = (root: string): LocalRuntime => {
   const containers = new Map<string, string>();
   const sessions: string[][] = [];
+  const ran: string[][] = [];
+  const images = new Map<string, string>();
+  const relays = new Map<string, Forward[]>();
+  const taken = new Set<number>();
   const inside = (container: string, argv: string[], input?: Buffer | string) => {
     const dir = containers.get(container);
     if (!dir) throw new Error(`no container ${container}`);
@@ -53,6 +59,10 @@ const localRuntime = (root: string): LocalRuntime => {
       return Buffer.alloc(0);
     }
     if (command === 'harness-omp-alive') return Buffer.from(omp.report);
+    if (command === 'harness-ports') {
+      ran.push(argv);
+      return Buffer.alloc(0);
+    }
     if (command === 'harness-verify') return run('sh', ['-c', './do check'], { cwd: work });
     const env = { ...process.env, HOME: join(dir, 'home') };
     const result = spawnSync(command, args, { input, env, cwd: work, maxBuffer: 2 ** 30 });
@@ -73,6 +83,10 @@ const localRuntime = (root: string): LocalRuntime => {
   return {
     containers,
     mounts,
+    images,
+    relays,
+    ran,
+    taken,
     killed,
     stopped,
     attached: [] as string[],
@@ -87,21 +101,42 @@ const localRuntime = (root: string): LocalRuntime => {
     installTools(_image, argv) {
       this.installs.push(argv);
     },
-    startWorker(container, change, _image, given) {
+    startWorker(container, change, image, given) {
       create(container);
+      images.set(container, image);
       changes.set(container, change);
       mounts.set(container, given);
     },
-    startRunner: create,
+    startRunner(container, image) {
+      create(container);
+      images.set(container, image);
+    },
+    startRelays(change, _worker, ports) {
+      this.removeRelays(change);
+      const published = ports.map(({ port, host }) => {
+        let offered = host;
+        while (taken.has(offered)) offered += 1;
+        taken.add(offered);
+        return { port, host: offered };
+      });
+      relays.set(change, published);
+      return published;
+    },
+    removeRelays(change) {
+      for (const { host } of relays.get(change) ?? []) taken.delete(host);
+      relays.delete(change);
+    },
     start(container) {
       stopped.delete(container);
       killed.delete(container);
     },
     exec: inside,
     stream(container, argv) {
+      if (argv[0] === 'sh') ran.push([container, ...argv]);
       inside(container, argv);
     },
     passes(container, argv) {
+      if (argv[0] === 'sh') ran.push([container, ...argv]);
       try {
         inside(container, argv);
         return true;
@@ -121,10 +156,11 @@ const localRuntime = (root: string): LocalRuntime => {
       return [...containers.keys()].map((name) => ({ change: changes.get(name) ?? name, state: state(name), oomKilled: killed.has(name) }));
     },
     image: 'sha256:image',
-    imageId() {
-      return this.image;
+    imageId(ref) {
+      return ref.startsWith('harness-worker-') ? `${this.image}-${ref}` : this.image;
     },
     ensureImage: () => false,
+    hasImage: () => true,
     label: () => undefined,
   };
 };
@@ -140,8 +176,16 @@ const machine = (answers: boolean[] = []) => {
   const plugin = join(root, 'ponytail');
   mkdirSync(plugin);
   writeFileSync(join(plugin, 'marketplace.json'), '{}');
+  const environment = { forwardPorts: [] as number[], postCreate: ['true'] as Command[], built: [] as string[], layer: 'layer1' };
   const h = harness({
     run,
+    environment: (workspace, repo) => {
+      environment.built.push(readFileSync(join(workspace, 'notes.md'), 'utf8'));
+      return { image: `harness-worker-${repo}:env`, forwardPorts: environment.forwardPorts, postCreate: environment.postCreate };
+    },
+    get layer() {
+      return environment.layer;
+    },
     tools: () => ({ ...current }),
     archive: () => run('tar', ['-c', '-C', plugin, '.']),
     settings: () => 'theme:\n  dark: titanium\n',
@@ -159,7 +203,9 @@ const machine = (answers: boolean[] = []) => {
     writeFileSync(join(work(change), 'notes.md'), content);
     git(work(change), 'commit', '--quiet', '-am', `edit for ${change}`);
   };
-  return { root, remote, runtime, said, home, h, work, commit, current, author, clients: join(home, 'gateway', 'clients.json') };
+  return {
+    root, remote, runtime, said, home, h, work, commit, current, author, environment, clients: join(home, 'gateway', 'clients.json'),
+  };
 };
 
 describe('repoSource', () => {
@@ -287,10 +333,12 @@ describe('start', () => {
     assert.deepEqual(said.filter((line) => line.startsWith('…')).map((line) => line.replace(/[0-9a-f]{7}$/, '<base>')), [
       '… cloning the mirror of repo',
       '… resolving omp, Bun, Ponytail and snippets versions',
+      '… building the environment of repo at <base>',
       '… starting worker harness-repo-a at <base>',
       '… the worker commits as Dan <dan@example.com>',
+      '… postCreateCommand: true',
       '… omp 19.5.0 and bun 1.4.5 (installed once per version pair)',
-      "… Ponytail and snippets plugins, the repo's dependencies, then omp in tmux",
+      '… Ponytail and snippets plugins, then omp in tmux',
       '… checking omp stays up',
     ]);
   });
@@ -645,18 +693,93 @@ describe('attach', () => {
 
 describe('refresh onto a new image', () => {
   it('flags a worker on an old image, and refresh moves it with its checkout and omp state', () => {
-    const { h, remote, runtime, commit, work, home } = machine();
+    const { h, remote, runtime, commit, work, home, environment } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
     const container = runtime.containers.get('harness-repo-a') ?? '';
     writeFileSync(join(container, 'home/.omp/agent/note'), 'kept');
+    environment.layer = 'layer2';
     runtime.image = 'sha256:newer';
     assert.match(h.list()[0] ?? '', /old image/);
     h.refresh('a');
     assert.equal(readFileSync(join(work('a'), 'notes.md'), 'utf8'), 'two\n');
     assert.equal(readFileSync(join(container, 'home/.omp/agent/note'), 'utf8'), 'kept');
     assert.match(readFileSync(join(container, 'home/.omp/agent/models.yml'), 'utf8'), /apiKey/);
-    assert.equal(JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8')).image, 'sha256:newer');
+    assert.equal(JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8')).image, 'sha256:newer-harness-worker-repo:env');
     assert.doesNotMatch(h.list()[0] ?? '', /old image/);
+  });
+});
+
+describe('the repo environment', () => {
+  it('builds the worker from the environment at the base commit and runs its postCreateCommand in /work', () => {
+    const { h, remote, runtime, environment } = machine();
+    environment.postCreate = ['pwd > created', ['touch', 'listed']];
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.deepEqual(environment.built, ['one\n']);
+    assert.equal(runtime.images.get('harness-repo-a'), 'harness-worker-repo:env');
+    const work = join(runtime.containers.get('harness-repo-a') ?? '', 'work');
+    assert.ok(existsSync(join(work, 'created')));
+    assert.ok(existsSync(join(work, 'listed')));
+  });
+
+  it('opens each forwarded port on the Mac, the next free one when another worker holds it', () => {
+    const { h, remote, runtime, environment, said } = machine();
+    environment.forwardPorts = [4173];
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    h.start({ repo: 'repo' }, { name: 'b' });
+    assert.ok(said.includes('port 4173 opens at http://127.0.0.1:4173'));
+    assert.ok(said.includes('port 4173 opens at http://127.0.0.1:4174'));
+    assert.ok(runtime.ran.some((argv) => argv.join(' ') === 'harness-ports 4173:14173'));
+    assert.deepEqual(h.list().map((line) => line.split('\t').at(-1)), ['http://127.0.0.1:4173', 'http://127.0.0.1:4174']);
+  });
+
+  it('keeps a worker on its port when it refreshes', () => {
+    const { h, remote, runtime, environment } = machine();
+    environment.forwardPorts = [4173];
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    h.start({ repo: 'repo' }, { name: 'b' });
+    h.refresh('b');
+    assert.deepEqual(runtime.relays.get('repo/b'), [{ port: 4173, host: 4174 }]);
+  });
+
+  it('closes the ports of a change it retires or discards', () => {
+    const { h, remote, runtime, environment, commit } = machine();
+    environment.forwardPorts = [4173];
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    h.start({ repo: 'repo' }, { name: 'b' });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    h.discard('repo/b', { yes: true });
+    assert.equal(runtime.relays.size, 0);
+  });
+
+  it('listens again in a stopped worker that attach starts', () => {
+    const { h, remote, runtime, environment } = machine();
+    environment.forwardPorts = [4173];
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    runtime.ran.length = 0;
+    runtime.stopped.add('harness-repo-a');
+    h.attach('a');
+    assert.ok(runtime.ran.some((argv) => argv.join(' ') === 'harness-ports 4173:14173'));
+  });
+
+  it('verifies a change in the environment it describes, after its postCreateCommand', () => {
+    const { h, remote, runtime, environment, commit } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    environment.postCreate = ['touch created'];
+    assert.equal(h.verify('repo/a'), true);
+    assert.deepEqual(environment.built, ['one\n', 'two\n']);
+    assert.ok(runtime.ran.some((argv) => argv[0] === 'harness-verify-repo-a' && argv.at(-1) === 'touch created'));
+  });
+
+  it('fails a verification whose postCreateCommand fails, without running the check', () => {
+    const { h, remote, environment, commit } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    environment.postCreate = ['false'];
+    assert.equal(h.verify('repo/a'), false);
   });
 });

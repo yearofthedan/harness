@@ -24,7 +24,7 @@ export type GatewaySetup = {
   host: Host;
   versions: () => { omp: string; bun: string };
   hostName: string;
-  worker: Image;
+  worker: { ref: string; ensure(): boolean };
   proxy: Image;
   context: string;
   say: (line: string) => void;
@@ -89,9 +89,8 @@ export const gatewayControl = (setup: GatewaySetup) => {
 
   const catchUp = async (startMissing: boolean) => {
     say(`${stepPrefix}checking images, proxy and gateway are current`);
-    for (const image of [setup.worker, setup.proxy]) {
-      if (runtime.ensureImage(image, setup.context)) say(`built ${image.ref}`);
-    }
+    if (setup.worker.ensure()) say(`built ${setup.worker.ref}`);
+    if (runtime.ensureImage(setup.proxy, setup.context)) say(`built ${setup.proxy.ref}`);
     if (runtime.ensureProxy(setup.proxy.ref) === 'replaced') say('harness-proxy replaced: it ran an older image');
     const { omp, bun } = setup.versions();
     const version = `${runtime.imageId(setup.worker.ref)}+omp-${omp}-bun-${bun}`;

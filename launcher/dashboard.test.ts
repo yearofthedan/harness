@@ -5,9 +5,9 @@ import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
-const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true };
-const stopped: Worker = { id: 'warp/quiet-fern', state: 'stopped', base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false };
-const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false };
+const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
+const stopped: Worker = { id: 'warp/quiet-fern', state: 'stopped', base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
+const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
 
 const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, finished]) => {
   const spawned: string[][] = [];
@@ -57,9 +57,10 @@ describe('dashboard', () => {
     assert.equal((await ask('GET', '/', { headers: { host: 'evil.example:7777' } })).status, 421);
   });
 
-  it('shows each change with its state, age, tools, transcripts and the actions its state allows', async () => {
+  it('shows each change with its state, age, ports, tools, transcripts and the actions its state allows', async () => {
     const body = String((await board().ask('GET', '/')).body);
     assert.match(body, /warp\/hopeful-otter/);
+    assert.match(body, /<a href="http:\/\/127\.0\.0\.1:4173">/);
     assert.match(body, /2 hours ago/);
     assert.match(body, /omp 19\.6\.1/);
     assert.match(body, /snippets fed4321/);

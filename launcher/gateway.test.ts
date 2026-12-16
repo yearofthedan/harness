@@ -61,8 +61,8 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
   } as unknown as Runtime;
   const control = gatewayControl({
     home, runtime, host, hostName: 'host.lima.internal', context: '/snippets',
-    worker: { name: 'harness-worker', ref: 'harness-worker:w1', containerfile: 'w' },
-    proxy: { name: 'harness-proxy', ref: 'harness-proxy:p1', containerfile: 'p' },
+    worker: { ref: 'harness-worker:w1', ensure: () => runtime.ensureImage({ name: 'harness-worker', ref: 'harness-worker:w1', dir: 'w', containerfile: 'w' }, '/snippets') },
+    proxy: { name: 'harness-proxy', ref: 'harness-proxy:p1', dir: 'p', containerfile: 'p' },
     versions: () => ({ ...versions }),
     say: (line) => said.push(line),
     wait: async () => {},

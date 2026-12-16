@@ -72,7 +72,8 @@ export const dashboard = (setup: DashboardSetup) => {
     const links = sessions.map((session) =>
       `<a href="/transcript?change=${encodeURIComponent(worker.id)}&amp;session=${encodeURIComponent(session)}">`
       + `${escape(session.split('/').at(-1) ?? session)}</a>`).join('<br>');
-    return `<tr><td><b>${escape(worker.id)}</b><br><small>from ${escape(worker.base.slice(0, 7))}</small></td>`
+    const opens = worker.links.map((url) => `<br><a href="${escape(url)}">${escape(url)}</a>`).join('');
+    return `<tr><td><b>${escape(worker.id)}</b><br><small>from ${escape(worker.base.slice(0, 7))}</small>${opens}</td>`
       + `<td>${escape(worker.state)}${worker.state === 'stopped' ? `<br><small>${stoppedNote}</small>` : ''}${worker.oldImage ? '<br><small>old image: refresh moves it</small>' : ''}`
       + `${worker.oomKilled ? `<br><small>${oomKilledNote}</small>` : ''}</td><td>${escape(worker.age ?? '')}</td><td>${shortTools(worker)}`
       + `${worker.toolHistory.length > 1 ? `<br><small>refreshed ${worker.toolHistory.length - 1}×</small>` : ''}</td>`

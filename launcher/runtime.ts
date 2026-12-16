@@ -9,6 +9,10 @@ export const corepackCache = 'harness-corepack:/corepack';
 export const pnpmCache = 'harness-pnpm-cache:/pnpm-cache';
 export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
+const relayLabel = 'harness.relay';
+export const portOffset = 10000;
+
+export type Forward = { port: number; host: number };
 
 export type Container = { change: string; state: string; age?: string; oomKilled: boolean };
 
@@ -19,7 +23,10 @@ export type GatewaySpec = {
 export const versionLabel = 'harness.version';
 
 export type Runtime = {
-  ensureImage(image: Image, context: string): boolean;
+  ensureImage(image: Image, context: string, args?: Record<string, string>): boolean;
+  hasImage(ref: string): boolean;
+  startRelays(change: string, worker: string, ports: Forward[], image: string): Forward[];
+  removeRelays(change: string): void;
   ensureProxy(image: string): 'kept' | 'started' | 'replaced';
   label(container: string, key: string): string | undefined;
   startGateway(spec: GatewaySpec): void;
@@ -68,14 +75,42 @@ const oomKilledContainers = (run: Run, containers: string[]): Set<string> => {
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
 
 export const docker = (run: Run): Runtime => ({
-  ensureImage(image, context) {
+  ensureImage(image, context, args = {}) {
+    if (this.hasImage(image.ref)) return false;
+    run('docker', ['build', '-f', image.containerfile, '-t', image.ref, '-t', image.name,
+      ...Object.entries(args).flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]), context], { terminal: true });
+    return true;
+  },
+  hasImage(ref) {
     try {
-      run('docker', ['image', 'inspect', image.ref], { quiet: true });
-      return false;
-    } catch {
-      run('docker', ['build', '-f', image.containerfile, '-t', image.ref, '-t', image.name, context], { terminal: true });
+      run('docker', ['image', 'inspect', ref], { quiet: true });
       return true;
+    } catch {
+      return false;
     }
+  },
+  startRelays(change, worker, ports, image) {
+    this.removeRelays(change);
+    return ports.map(({ port, host }) => {
+      const inner = port + portOffset;
+      for (let offered = host; offered < host + 20; offered += 1) {
+        const relay = `${worker}-port-${port}`;
+        try {
+          run('docker', ['run', '-d', '--name', relay, '--label', `${relayLabel}=${change}`, '--restart', 'unless-stopped',
+            ...confined, '-p', `127.0.0.1:${offered}:${inner}`, image,
+            'socat', `TCP-LISTEN:${inner},fork,reuseaddr`, `TCP:${worker}:${inner}`], { quiet: true });
+          run('docker', ['network', 'connect', network, relay]);
+          return { port, host: offered };
+        } catch {
+          run('docker', ['rm', '-f', relay], { quiet: true });
+        }
+      }
+      throw new Error(`127.0.0.1 has no free port from ${host} to ${host + 19} for ${change}'s port ${port}`);
+    });
+  },
+  removeRelays(change) {
+    const relays = text(run('docker', ['ps', '-aq', '--filter', `label=${relayLabel}=${change}`]));
+    if (relays !== '') run('docker', ['rm', '-f', ...relays.split('\n')], { quiet: true });
   },
   ensureProxy(image) {
     if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);

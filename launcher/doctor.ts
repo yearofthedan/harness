@@ -1,4 +1,5 @@
 import { type BrokerState, brokerPort, gatewayPort } from './gateway.ts';
+import { devcontainerCli } from './environment.ts';
 import { oomKilledNote } from './harness.ts';
 
 export type Line = { ok: boolean; text: string };
@@ -12,6 +13,7 @@ export type Probes = {
   missingImages(): string[];
   oomKilledWorkers(): string[];
   omp(): string | undefined;
+  devcontainer(): string | undefined;
   broker(): Promise<BrokerState>;
   gateway(): string | undefined;
   clients(): string | undefined;
@@ -29,6 +31,9 @@ export const doctor = async (probe: Probes): Promise<Line[]> => {
 
   const omp = probe.omp();
   lines.push(omp ? ok(`omp ${omp} on the host`) : fail('omp is not on the host PATH; the broker and gateway run from it'));
+  const devcontainer = probe.devcontainer();
+  lines.push(devcontainer ? ok(`devcontainer CLI ${devcontainer}, which builds each repo's environment`)
+    : fail(`npx could not run ${devcontainerCli}, which builds each repo's environment; check that npx is on the PATH and this Mac reaches registry.npmjs.org`));
   const broker = await probe.broker();
   lines.push(broker.state === 'harness' ? ok(`auth broker running on 127.0.0.1:${brokerPort}, pid ${broker.pid}`)
     : broker.state === 'other' ? fail(`127.0.0.1:${brokerPort} is held by ${broker.pid ? `pid ${broker.pid}` : 'a process'} `

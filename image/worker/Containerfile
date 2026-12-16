@@ -1,17 +1,20 @@
-FROM node:26-bookworm-slim
+ARG BASE
+FROM ${BASE}
 
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git procps python3 tmux \
+USER root
+RUN command -v apt-get >/dev/null || { echo "the harness layer needs an apt-based image" >&2; exit 1; } \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git procps python3 socat tmux \
   && rm -rf /var/lib/apt/lists/*
-RUN npm install -g corepack && corepack enable pnpm
+RUN getent passwd 1000 >/dev/null || useradd --uid 1000 --create-home worker
 RUN git config --system safe.directory /mirror
 
 COPY harness/image/worker/omp /opt/harness/omp
 COPY harness/image/worker/bin /usr/local/bin
 COPY harness/image/worker/tmux.conf /etc/tmux.conf
 
-RUN mkdir /work /opt/tools /pnpm-store /pnpm-cache /corepack \
-  && chown node:node /work /opt/tools /pnpm-store /pnpm-cache /corepack
+RUN mkdir -p /work /opt/tools /pnpm-store /pnpm-cache /corepack \
+  && chown 1000:1000 /work /opt/tools /pnpm-store /pnpm-cache /corepack
 ENV LANG=C.UTF-8 \
   HTTP_PROXY=http://harness-proxy:8888 \
   HTTPS_PROXY=http://harness-proxy:8888 \
@@ -21,5 +24,5 @@ ENV LANG=C.UTF-8 \
   pnpm_config_cache_dir=/pnpm-cache \
   pnpm_config_update_notifier=false \
   COREPACK_HOME=/corepack
-USER node
+USER 1000
 WORKDIR /work

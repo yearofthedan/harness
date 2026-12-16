@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
-import { corepackCache, gateway, pnpmCache, pnpmStore, type Runtime, toolsVolume } from './runtime.ts';
+import type { Command, Environment } from './environment.ts';
+import { corepackCache, type Forward, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
 export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
@@ -18,7 +19,9 @@ export type Setup = {
   models: string[];
   settings: () => string;
   identity: () => Identity | undefined;
+  environment: (workspace: string, repo: string) => Environment;
   workerImage: string;
+  layer: string;
   proxyImage: string;
   confirm: (question: string) => boolean;
   say: (line: string) => void;
@@ -34,6 +37,8 @@ type RunRecord = {
   change: string;
   base: string;
   image: string;
+  layer?: string;
+  ports?: Forward[];
   session: string;
   tools: Tools;
   toolHistory: Tools[];
@@ -43,8 +48,10 @@ type RunRecord = {
 
 export type Worker = {
   id: string; state: string; age?: string; base: string; tools: Tools; toolHistory: Tools[]; oldImage: boolean;
-  oomKilled: boolean;
+  oomKilled: boolean; links: string[];
 };
+
+const link = ({ host }: Forward) => `http://127.0.0.1:${host}`;
 
 export const stoppedNote = 'harness attach starts it';
 
@@ -147,6 +154,39 @@ export const harness = (setup: Setup) => {
 
   const scratch = (prefix: string) => mkdtempSync(join(tmpdir(), `harness-${prefix}-`));
 
+  const environmentAt = (repository: string, rev: string, repo: string): Environment => {
+    step(`building the environment of ${repo} at ${rev.slice(0, 7)}`);
+    const workspace = scratch('environment');
+    try {
+      run('tar', ['-x', '-C', workspace], { input: run('git', ['-C', repository, 'archive', '--format=tar', rev]), quiet: true });
+      return setup.environment(workspace, repo);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  };
+
+  const argv = (command: Command) => typeof command === 'string' ? ['sh', '-c', command] : command;
+  const shown = (command: Command) => typeof command === 'string' ? command : command.join(' ');
+
+  const postCreate = (container: string, environment: Environment) => {
+    for (const command of environment.postCreate) {
+      step(`postCreateCommand: ${shown(command)}`);
+      runtime.stream(container, argv(command));
+    }
+  };
+
+  const listen = (container: string, ports: Forward[]) => {
+    if (ports.length > 0) runtime.exec(container, ['harness-ports', ...ports.map(({ port }) => `${port}:${port + portOffset}`)]);
+  };
+
+  const forward = (id: string, container: string, wanted: number[], before: Forward[] = []): Forward[] => {
+    const ports = wanted.map((port) => before.find((known) => known.port === port) ?? { port, host: port });
+    listen(container, ports);
+    const published = runtime.startRelays(id, container, ports, setup.proxyImage);
+    for (const forwarded of published) say(`port ${forwarded.port} opens at ${link(forwarded)}`);
+    return published;
+  };
+
   const workerModels = (token: string) => {
     const providers = [...new Set(setup.models.map((grant) => grant.split('/')[0]))];
     return `providers:\n${providers.map((provider) =>
@@ -165,7 +205,7 @@ export const harness = (setup: Setup) => {
     unpack('snippets', tools.snippets);
     runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/config.yml"'],
       setup.settings());
-    step('Ponytail and snippets plugins, the repo\'s dependencies, then omp in tmux');
+    step('Ponytail and snippets plugins, then omp in tmux');
     runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
   };
 
@@ -205,19 +245,10 @@ export const harness = (setup: Setup) => {
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, snippets ${tools.snippets.slice(0, 7)}`;
 
-  const currentImage = () => {
-    try {
-      return runtime.imageId(setup.workerImage);
-    } catch {
-      return undefined;
-    }
-  };
-
   const workerMounts = (repo: string) =>
     [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache, `${mirror(repo)}:/mirror:ro`];
 
   const workers = (): Worker[] => {
-    const image = currentImage();
     const containers = new Map(runtime.list().map((container) => [container.change, container]));
     return changes().sort((a, b) => `${a.repo}/${a.change}`.localeCompare(`${b.repo}/${b.change}`)).map(({ repo, change }) => {
       const record: RunRecord = JSON.parse(readFileSync(join(runDir(repo, change), 'run.json'), 'utf8'));
@@ -225,10 +256,11 @@ export const harness = (setup: Setup) => {
       const container = containers.get(id);
       const state = record.state !== 'running' ? record.state
         : container === undefined ? 'missing' : container.state === 'exited' ? 'stopped' : container.state;
-      const oldImage = record.state === 'running' && image !== undefined && record.image !== image;
+      const oldImage = record.state === 'running' && record.layer !== setup.layer;
       return {
         id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory, oldImage,
         oomKilled: record.state === 'running' && container?.oomKilled === true,
+        links: record.state === 'running' ? (record.ports ?? []).map(link) : [],
       };
     });
   };
@@ -279,6 +311,7 @@ export const harness = (setup: Setup) => {
     step(`revoking the gateway token of ${id}`);
     revoke(clients, container);
     step(`removing worker ${container}`);
+    runtime.removeRelays(`${record.repo}/${record.change}`);
     runtime.remove(container);
     save({ ...record, state: 'finished', bundleSha256: digest });
     say(`${id} retired`);
@@ -301,10 +334,14 @@ export const harness = (setup: Setup) => {
       }
       const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
       git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
-      runtime.startRunner(runner, setup.workerImage, [pnpmStore, pnpmCache, corepackCache]);
+      const environment = environmentAt(checkout, candidate, record.repo);
+      runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
       runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
-      const passed = runtime.passes(runner, ['harness-verify']);
-      const verification: Verification = { candidate, main, image: runtime.imageId(setup.workerImage), passed };
+      const passed = environment.postCreate.every((command) => {
+        step(`postCreateCommand: ${shown(command)}`);
+        return runtime.passes(runner, argv(command));
+      }) && runtime.passes(runner, ['harness-verify']);
+      const verification: Verification = { candidate, main, image: runtime.imageId(environment.image), passed };
       writeFileSync(join(dir, `verify-${main}.json`), `${JSON.stringify(verification, null, 2)}\n`);
       say(`${id} ${passed ? 'passed' : 'failed'} as ${candidate.slice(0, 7)} on main ${main.slice(0, 7)}`);
       return passed;
@@ -370,7 +407,9 @@ export const harness = (setup: Setup) => {
       const session = randomUUID();
       const checkout = scratch('start');
       const container = worker(repo, change);
+      const environment = environmentAt(mirrorPath, base, repo);
       let admitted = false;
+      let ports: Forward[] = [];
       try {
         git(['clone', '--quiet', '--no-checkout', mirrorPath, checkout]);
         git(['-C', checkout, 'switch', '--quiet', '-c', change, base]);
@@ -379,13 +418,16 @@ export const harness = (setup: Setup) => {
         admitted = true;
         runtime.ensureProxy(setup.proxyImage);
         step(`starting worker ${container} at ${base.slice(0, 7)}`);
-        runtime.startWorker(container, id, setup.workerImage, workerMounts(repo));
+        runtime.startWorker(container, id, environment.image, workerMounts(repo));
         runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         commitAs(container, author);
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
+        postCreate(container, environment);
+        ports = forward(id, container, environment.forwardPorts);
         deliver(container, tools, session);
       } catch (error) {
         if (admitted) revoke(clients, container);
+        runtime.removeRelays(id);
         runtime.remove(container);
         throw error;
       } finally {
@@ -393,7 +435,8 @@ export const harness = (setup: Setup) => {
       }
       mkdirSync(dir, { recursive: true });
       const record: RunRecord = {
-        repo, change, base, image: runtime.imageId(setup.workerImage), session, tools, toolHistory: [tools], state: 'running',
+        repo, change, base, image: runtime.imageId(environment.image), layer: setup.layer, ports, session, tools,
+        toolHistory: [tools], state: 'running',
       };
       writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
       ompRunning(id, container);
@@ -408,19 +451,22 @@ export const harness = (setup: Setup) => {
       startIfStopped(`${record.repo}/${record.change}`, container);
       commitAs(container, author);
       step(`fetching the mirror of ${record.repo}`);
-      fetchMirror(record.repo);
-      const image = runtime.imageId(setup.workerImage);
+      const mirrorPath = fetchMirror(record.repo);
+      const environment = environmentAt(mirrorPath, 'main', record.repo);
+      const image = runtime.imageId(environment.image);
       if (image !== record.image) {
         const omp = runtime.exec(container, ['sh', '-c', 'tar -c -C "$HOME" .omp']);
         runtime.remove(container, { keepVolume: true });
-        runtime.startWorker(container, `${record.repo}/${record.change}`, setup.workerImage, workerMounts(record.repo));
+        runtime.startWorker(container, `${record.repo}/${record.change}`, environment.image, workerMounts(record.repo));
         runtime.exec(container, ['sh', '-c', 'tar -x -C "$HOME"'], omp);
         say(`${id} moved to the current worker image; its checkout and omp sessions came along`);
       }
+      postCreate(container, environment);
+      const ports = forward(`${record.repo}/${record.change}`, container, environment.forwardPorts, record.ports);
       step('resolving omp, Bun, Ponytail and snippets versions');
       const tools = setup.tools();
       deliver(container, tools, record.session);
-      save({ ...record, image, tools, toolHistory: [...record.toolHistory, tools] });
+      save({ ...record, image, layer: setup.layer, ports, tools, toolHistory: [...record.toolHistory, tools] });
       ompRunning(id, container);
       say(`${id} now runs ${summary(tools)}`);
     },
@@ -429,6 +475,7 @@ export const harness = (setup: Setup) => {
       const { record, container } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker has a session to attach to`);
       if (startIfStopped(`${record.repo}/${record.change}`, container)) {
+        listen(container, record.ports ?? []);
         step(`restarting omp ${record.tools.omp} on its session`);
         runtime.stream(container, ['harness-session', record.session, toolsDir(record.tools)]);
         ompRunning(id, container);
@@ -437,9 +484,9 @@ export const harness = (setup: Setup) => {
     },
 
     list(): string[] {
-      return workers().map(({ id, state, base, oldImage, oomKilled }) =>
+      return workers().map(({ id, state, base, oldImage, oomKilled, links }) =>
         `${id}\t${state}${state === 'stopped' ? ` (${stoppedNote})` : ''}${oldImage ? ' (old image: harness refresh moves it)' : ''}`
-        + `${oomKilled ? ` (${oomKilledNote})` : ''}\t${base.slice(0, 7)}`);
+        + `${oomKilled ? ` (${oomKilledNote})` : ''}\t${base.slice(0, 7)}${links.map((found) => `\t${found}`).join('')}`);
     },
 
     workers,
@@ -487,6 +534,7 @@ export const harness = (setup: Setup) => {
         return;
       }
       revoke(clients, container);
+      runtime.removeRelays(`${record.repo}/${record.change}`);
       if (runtime.state(container) !== undefined) runtime.remove(container);
       rmSync(dir, { recursive: true, force: true });
       say(`${id} discarded`);

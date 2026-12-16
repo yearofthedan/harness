@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+pkill -f '^socat TCP-LISTEN:[0-9]+,fork,reuseaddr TCP:127\.0\.0\.1:' 2>/dev/null || true
+for forward in "$@"; do
+  nohup socat "TCP-LISTEN:${forward#*:},fork,reuseaddr" "TCP:127.0.0.1:${forward%%:*}" >/dev/null 2>&1 &
+done

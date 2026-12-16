@@ -1,15 +1,16 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { homedir, userInfo } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { harness, type Identity, missingIdentityFix, type Plugin, repoSource, type Tools } from './harness.ts';
 import { activities, record } from './activity.ts';
 import { dashboard } from './dashboard.ts';
 import { doctor, type Probes } from './doctor.ts';
+import { devcontainerCli, environments } from './environment.ts';
 import { image } from './images.ts';
 import { confirm } from './prompt.ts';
 import { brokerPort, gatewayControl, type Host } from './gateway.ts';
@@ -73,8 +74,13 @@ const say = (line: string) => {
   activity?.say(line);
 };
 const root = join(import.meta.dirname, '..', '..');
-const workerImage = image(root, 'worker');
+const layer = image(root, 'worker');
 const proxyImage = image(root, 'proxy');
+const environment = environments({
+  run, runtime: docker(run), layer, defaults: image(root, 'default'), context: root,
+  scratch: () => mkdtempSync(join(tmpdir(), 'harness-environment-')),
+});
+const workerImage = { ref: environment.defaultImage, ensure: environment.ensureDefault };
 const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
 const sources: Record<Plugin, { url: string; paths: string[] }> = {
   ponytail: { url: 'https://github.com/DietrichGebert/ponytail', paths: [] },
@@ -141,7 +147,9 @@ const h = harness({
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
   settings: workerSettings,
   identity: hostIdentity,
+  environment: environment.build,
   workerImage: workerImage.ref,
+  layer: layer.ref.split(':')[1] ?? '',
   proxyImage: proxyImage.ref,
   confirm,
   say,
@@ -245,6 +253,13 @@ const probes: Probes = {
   omp: () => {
     try {
       return text(run('omp', ['--version'], { quiet: true })).replace(/^omp\//, '');
+    } catch {
+      return undefined;
+    }
+  },
+  devcontainer: () => {
+    try {
+      return text(run('npx', ['--yes', devcontainerCli, '--version'], { quiet: true }));
     } catch {
       return undefined;
     }
