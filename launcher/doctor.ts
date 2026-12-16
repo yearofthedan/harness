@@ -1,4 +1,5 @@
 import { type BrokerState, brokerPort, gatewayPort } from './gateway.ts';
+import { oomKilledNote } from './harness.ts';
 
 export type Line = { ok: boolean; text: string };
 
@@ -7,8 +8,8 @@ export type Reach = number | string;
 export type Probes = {
   node: string;
   docker(): string | undefined;
-  memory(): number;
   missingImages(): string[];
+  oomKilledWorkers(): string[];
   omp(): string | undefined;
   broker(): Promise<BrokerState>;
   gateway(): string | undefined;
@@ -16,9 +17,6 @@ export type Probes = {
   proxy(): string | undefined;
   fromWorker(): { registry: Reach; gateway: Reach; outside: Reach };
 };
-
-const GIB = 2 ** 30;
-const MIN_RUNTIME_MEMORY = 4 * GIB;
 
 const ok = (text: string): Line => ({ ok: true, text });
 const fail = (text: string): Line => ({ ok: false, text });
@@ -41,11 +39,8 @@ export const doctor = async (probe: Probes): Promise<Line[]> => {
   const docker = probe.docker();
   if (docker) return [...lines, fail(docker)];
   lines.push(ok('docker CLI reaches a container runtime'));
-  const memory = probe.memory();
-  const gib = (memory / GIB).toFixed(1);
-  lines.push(memory >= MIN_RUNTIME_MEMORY ? ok(`container runtime has ${gib} GiB of memory`)
-    : fail(`container runtime has ${gib} GiB of memory; workers need at least ${MIN_RUNTIME_MEMORY / GIB} GiB. `
-      + 'With Colima: colima stop && colima start --runtime docker --memory 6'));
+  const killed = probe.oomKilledWorkers();
+  if (killed.length > 0) lines.push(fail(`${killed.join(', ')}: ${oomKilledNote}`));
   const missing = probe.missingImages();
   if (missing.length > 0) return [...lines, fail(`images not built: ${missing.join(', ')}. Run: harness gateway up`)];
   lines.push(ok('harness-worker and harness-proxy images built for this checkout'));

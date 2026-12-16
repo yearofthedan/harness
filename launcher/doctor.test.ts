@@ -5,8 +5,8 @@ import { doctor, type Probes } from './doctor.ts';
 const healthy = (): Probes => ({
   node: '26.15.0',
   docker: () => undefined,
-  memory: () => 8 * 2 ** 30,
   missingImages: () => [],
+  oomKilledWorkers: () => [],
   omp: () => '19.5.1',
   broker: async () => ({ state: 'harness', pid: 501 }),
   gateway: () => 'running',
@@ -20,6 +20,11 @@ const failures = async (probes: Probes) => (await doctor(probes)).filter((line) 
 describe('doctor', () => {
   it('passes a machine where every part answers', async () => {
     assert.deepEqual(await failures(healthy()), []);
+  });
+
+  it('names the workers that lost a process for lack of memory', async () => {
+    assert.deepEqual(await failures({ ...healthy(), oomKilledWorkers: () => ['repo/a', 'repo/b'] }),
+      ['repo/a, repo/b: a process was killed for lack of memory; give the container runtime more memory']);
   });
 
   it('sends a broker that is not running to harness gateway up', async () => {
@@ -68,13 +73,6 @@ describe('doctor', () => {
   it('fails when a worker reaches a host outside the allowlist', async () => {
     assert.match((await failures({ ...healthy(), fromWorker: () => ({ registry: 200, gateway: 200, outside: 200 }) }))[0] ?? '',
       /allowlist is not holding/);
-  });
-
-  it('fails a container runtime with under 4 GiB of memory, and names the Colima fix', async () => {
-    assert.deepEqual(await failures({ ...healthy(), memory: () => 1.9 * 2 ** 30 }), [
-      'container runtime has 1.9 GiB of memory; workers need at least 4 GiB. '
-        + 'With Colima: colima stop && colima start --runtime docker --memory 6',
-    ]);
   });
 
   it('wants Node 26 for the launcher', async () => {

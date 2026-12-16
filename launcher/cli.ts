@@ -226,6 +226,7 @@ console.log(JSON.stringify({
 const probes: Probes = {
   node: process.versions.node,
   docker: () => dockerProblem(run),
+  oomKilledWorkers: () => h.workers().filter((worker) => worker.oomKilled).map((worker) => worker.id),
   missingImages: () => [workerImage.ref, proxyImage.ref].filter((ref) => {
     try {
       run('docker', ['image', 'inspect', ref], { quiet: true });
@@ -241,7 +242,6 @@ const probes: Probes = {
       return undefined;
     }
   },
-  memory: () => Number(text(run('docker', ['info', '--format', '{{.MemTotal}}']))),
   broker: () => control.broker(),
   gateway: () => docker(run).state(gateway),
   clients: () => {

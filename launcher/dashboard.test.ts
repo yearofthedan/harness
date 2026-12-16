@@ -5,8 +5,8 @@ import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
-const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true };
-const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false };
+const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true };
+const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false };
 
 const board = (runs: Activity[] = [], live: number[] = []) => {
   const spawned: string[][] = [];
@@ -59,6 +59,7 @@ describe('dashboard', () => {
     assert.match(body, /snippets fed4321/);
     assert.match(body, /refreshed 1×/);
     assert.match(body, /old image: refresh moves it/);
+    assert.match(body, /killed for lack of memory/);
     assert.match(body, /href="\/transcript\?change=warp%2Fhopeful-otter&amp;session=sessions%2F--work--%2F2026_abc\.jsonl"/);
     assert.match(body, /gateway harness-gateway running/);
     const [runningRow = '', finishedRow = ''] = body.split('<tr>').slice(2);

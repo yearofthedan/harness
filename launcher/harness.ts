@@ -37,7 +37,10 @@ type RunRecord = {
 
 export type Worker = {
   id: string; state: string; age?: string; base: string; tools: Tools; toolHistory: Tools[]; oldImage: boolean;
+  oomKilled: boolean;
 };
+
+export const oomKilledNote = 'a process was killed for lack of memory; give the container runtime more memory';
 
 type Verification = { candidate: string; main: string; image: string; passed: boolean };
 
@@ -192,7 +195,10 @@ export const harness = (setup: Setup) => {
       const container = containers.get(id);
       const state = record.state === 'running' ? (container?.state ?? 'missing') : record.state;
       const oldImage = record.state === 'running' && image !== undefined && record.image !== image;
-      return { id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory, oldImage };
+      return {
+        id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory, oldImage,
+        oomKilled: record.state === 'running' && container?.oomKilled === true,
+      };
     });
   };
 
@@ -386,8 +392,9 @@ export const harness = (setup: Setup) => {
     },
 
     list(): string[] {
-      return workers().map(({ id, state, base, oldImage }) =>
-        `${id}\t${state}${oldImage ? ' (old image: harness refresh moves it)' : ''}\t${base.slice(0, 7)}`);
+      return workers().map(({ id, state, base, oldImage, oomKilled }) =>
+        `${id}\t${state}${oldImage ? ' (old image: harness refresh moves it)' : ''}`
+        + `${oomKilled ? ` (${oomKilledNote})` : ''}\t${base.slice(0, 7)}`);
     },
 
     workers,

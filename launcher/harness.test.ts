@@ -35,7 +35,7 @@ const origin = (root: string): string => {
 
 type LocalRuntime = Runtime & {
   containers: Map<string, string>; mounts: Map<string, string[]>; installs: string[][]; sessions: string[][]; gateway: string;
-  image: string;
+  image: string; killed: Set<string>;
 };
 
 const omp = { report: '' };
@@ -66,9 +66,12 @@ const localRuntime = (root: string): LocalRuntime => {
     containers.set(container, dir);
   };
   const mounts = new Map<string, string[]>();
+  const changes = new Map<string, string>();
+  const killed = new Set<string>();
   return {
     containers,
     mounts,
+    killed,
     installs: [] as string[][],
     sessions,
     gateway: 'running',
@@ -80,8 +83,9 @@ const localRuntime = (root: string): LocalRuntime => {
     installTools(_image, argv) {
       this.installs.push(argv);
     },
-    startWorker(container, _change, _image, given) {
+    startWorker(container, change, _image, given) {
       create(container);
+      changes.set(container, change);
       mounts.set(container, given);
     },
     startRunner: create,
@@ -104,7 +108,7 @@ const localRuntime = (root: string): LocalRuntime => {
       containers.delete(container);
     },
     list() {
-      return [...containers.keys()].map((name) => ({ change: name, state: 'running' }));
+      return [...containers.keys()].map((name) => ({ change: changes.get(name) ?? name, state: 'running', oomKilled: killed.has(name) }));
     },
     image: 'sha256:image',
     imageId() {
@@ -527,6 +531,15 @@ describe('workers', () => {
     assert.equal(worker?.id, 'repo/a');
     assert.equal(worker?.tools.omp, '19.5.0');
     assert.deepEqual(h.sessions('a'), ['sessions/--work--/2026_abc.jsonl']);
+  });
+
+  it('reports a worker whose container lost a process to the kernel for lack of memory', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.equal(h.workers()[0]?.oomKilled, false);
+    runtime.killed.add('harness-repo-a');
+    assert.equal(h.workers()[0]?.oomKilled, true);
+    assert.match(h.list()[0] ?? '', /killed for lack of memory; give the container runtime more memory/);
   });
 });
 

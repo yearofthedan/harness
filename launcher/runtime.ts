@@ -10,7 +10,7 @@ export const pnpmCache = 'harness-pnpm-cache:/pnpm-cache';
 export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 
-export type Container = { change: string; state: string; age?: string };
+export type Container = { change: string; state: string; age?: string; oomKilled: boolean };
 
 export type GatewaySpec = {
   image: string; argv: string[]; env: Record<string, string>; secrets: Record<string, string>; mounts: string[]; user: string;
@@ -56,6 +56,12 @@ export const dockerProblem = (run: Run): string | undefined => {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? dockerMissing : dockerStopped;
   }
+};
+
+const oomKilledContainers = (run: Run, containers: string[]): Set<string> => {
+  const lines = text(run('docker', ['container', 'inspect', '--format', '{{.Name}}\t{{.State.OOMKilled}}', ...containers]));
+  return new Set(lines.split('\n').map((line) => line.split('\t'))
+    .filter(([, killed]) => killed === 'true').map(([name = '']) => name.replace(/^\//, '')));
 };
 
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
@@ -146,11 +152,11 @@ export const docker = (run: Run): Runtime => ({
     }
   },
   list() {
-    const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]));
-    return lines === '' ? [] : lines.split('\n').map((line) => {
-      const [change = '', state = '', age] = line.split('\t');
-      return { change, state, age };
-    });
+    const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Names}}\t{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]));
+    if (lines === '') return [];
+    const rows = lines.split('\n').map((line) => line.split('\t'));
+    const killed = oomKilledContainers(run, rows.map(([name = '']) => name));
+    return rows.map(([name = '', change = '', state = '', age]) => ({ change, state, age, oomKilled: killed.has(name) }));
   },
   imageId(image) {
     return text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]));
