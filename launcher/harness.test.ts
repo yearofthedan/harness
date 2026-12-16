@@ -560,9 +560,10 @@ describe('git identity', () => {
     ['user.name', 'user.email'].map((key) => text(run('git', ['-C', work, 'config', '--local', '--get', key])));
 
   it('start makes the worker commit as the host git identity', () => {
-    const { h, remote, work } = machine();
+    const { h, remote, work, said } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     assert.deepEqual(identityOf(work('a')), ['Dan', 'dan@example.com']);
+    assert.ok(said.includes('… the worker commits as Dan <dan@example.com>'));
   });
 
   it('refresh brings a changed host identity into the worker', () => {

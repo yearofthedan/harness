@@ -176,6 +176,7 @@ export const harness = (setup: Setup) => {
   };
 
   const commitAs = (container: string, { name, email }: Identity) => {
+    step(`the worker commits as ${name} <${email}>`);
     runtime.exec(container, ['git', '-C', '/work', 'config', 'user.name', name]);
     runtime.exec(container, ['git', '-C', '/work', 'config', 'user.email', email]);
   };
