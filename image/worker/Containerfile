@@ -1,7 +1,7 @@
 FROM node:26-bookworm-slim
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git python3 tmux \
+  && apt-get install -y --no-install-recommends ca-certificates git procps python3 tmux \
   && rm -rf /var/lib/apt/lists/*
 RUN npm install -g corepack && corepack enable pnpm
 RUN git config --system safe.directory /mirror
