@@ -170,8 +170,8 @@ refuses the push, and `publish` then says so; publish to a branch and open the p
 
 `finish` writes `change.bundle`, `change.patch` and the agent's lessons and sessions to
 `~/.harness/runs/<repo>/<change>/`. Retiring removes the worker's token from `clients.json`, which the gateway rereads
-every 10 seconds. `verify` records its result under the `main` commit it ran on, so `publish` refuses once `main`
-moves. A change that no longer rebases cleanly starts again from `main`.
+every 10 seconds. `verify` writes the change rebased onto `main` to `candidate-<main>.bundle` there and records its result under the
+`main` commit it ran on, so `publish` refuses once `main` moves. A change that no longer rebases cleanly starts again from `main`.
 
 `discard` throws a change away at any stage. It asks first when the worker has commits that were never exported or
 uncommitted changes, or when a finished change was never published; `--yes` skips the question.

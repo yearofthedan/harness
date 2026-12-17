@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { admit, revoke, sha256 } from './clients.ts';
+import { admit, revoke } from './clients.ts';
 import type { CheckedEnvironment, Command, Environment } from './environment.ts';
 import { corepackCache, type Forward, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
@@ -46,7 +46,6 @@ type RunRecord = {
   tools: Tools;
   toolHistory: Tools[];
   state: 'running' | 'finished' | 'published';
-  bundleSha256?: string;
 };
 
 export type Worker = {
@@ -279,7 +278,7 @@ export const harness = (setup: Setup) => {
     return tree;
   };
 
-  const exportChange = (id: string): string => {
+  const exportChange = (id: string): void => {
     const { record, dir, container, mirror } = load(id);
     const inWorker = (argv: string[]) => runtime.exec(container, argv);
     const dirty = text(inWorker(['git', '-C', '/work', 'status', '--porcelain']));
@@ -293,10 +292,7 @@ export const harness = (setup: Setup) => {
     writeFileSync(join(dir, 'change.patch'), inWorker(['git', '-C', '/work', 'format-patch', '--stdout', range]));
     const agent = inWorker(['sh', '-c', workerAgentFiles]);
     if (agent.length > 0) writeFileSync(join(dir, 'agent.tar'), agent);
-    const digest = sha256(bundle.toString('latin1'));
     say(commits);
-    say(`change.bundle sha256 ${digest}`);
-    return digest;
   };
 
   const unsaved = (record: RunRecord, container: string): string | undefined => {
@@ -310,15 +306,23 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const retire = (id: string, digest: string) => {
+  const retire = (id: string) => {
     const { record, save, container } = load(id);
     step(`revoking the gateway token of ${id}`);
     revoke(clients, container);
     step(`removing worker ${container}`);
     runtime.removeRelays(`${record.repo}/${record.change}`);
     runtime.remove(container);
-    save({ ...record, state: 'finished', bundleSha256: digest });
+    save({ ...record, state: 'finished' });
     say(`${id} retired`);
+  };
+
+  const withErrorNote = <T>(note: string, work: () => T): T => {
+    try {
+      return work();
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\n${note}`);
+    }
   };
 
   const verifyChange = (id: string): boolean => {
@@ -337,17 +341,25 @@ export const harness = (setup: Setup) => {
         throw new Error(`${id} does not rebase cleanly onto main ${main.slice(0, 7)}; start a new change from main`);
       }
       const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
-      git(['-C', checkout, 'bundle', 'create', '--quiet', join(dir, `candidate-${main}.bundle`), 'main..candidate']);
-      const environment = environmentAt(checkout, candidate, record.repo);
-      runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
-      runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
-      const passed = environment.postCreate.every((command) => {
-        step(`postCreateCommand: ${shown(command)}`);
-        return runtime.passes(runner, argv(command));
-      }) && runtime.passes(runner, ['harness-verify']);
-      const verification: Verification = { candidate, main, image: runtime.imageId(environment.image), passed };
+      const bundle = join(dir, `candidate-${main}.bundle`);
+      git(['-C', checkout, 'bundle', 'create', '--quiet', bundle, 'main..candidate']);
+      const whereRebased = `the change rebased onto main is in ${bundle}`;
+      const { passed, image } = withErrorNote(whereRebased, () => {
+        const environment = environmentAt(checkout, candidate, record.repo);
+        runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
+        runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
+        return {
+          passed: environment.postCreate.every((command) => {
+            step(`postCreateCommand: ${shown(command)}`);
+            return runtime.passes(runner, argv(command));
+          }) && runtime.passes(runner, ['harness-verify']),
+          image: runtime.imageId(environment.image),
+        };
+      });
+      const verification: Verification = { candidate, main, image, passed };
       writeFileSync(join(dir, `verify-${main}.json`), `${JSON.stringify(verification, null, 2)}\n`);
       say(`${id} ${passed ? 'passed' : 'failed'} as ${candidate.slice(0, 7)} on main ${main.slice(0, 7)}`);
+      if (!passed) say(whereRebased);
       return passed;
     } finally {
       runtime.remove(runner);
@@ -521,12 +533,13 @@ export const harness = (setup: Setup) => {
     finish(id: string, options: { yes?: boolean } = {}) {
       const { record, dir } = load(id);
       if (record.state !== 'running') throw new Error(`${id} is already ${record.state}`);
-      const digest = exportChange(id);
+      exportChange(id);
+      say(`${id}'s export is in ${dir}; no checkout has it until harness publish ${id} or harness ship ${id}`);
       if (!options.yes && !setup.confirm(`Retire ${id}? Its worker and token are deleted.`)) {
-        say(`${id} kept running; its export is in ${dir}`);
+        say(`${id} kept running`);
         return;
       }
-      retire(id, digest);
+      retire(id);
     },
 
     discard(id: string, options: { yes?: boolean } = {}) {
@@ -556,12 +569,12 @@ export const harness = (setup: Setup) => {
       checkBranch(options.branch);
       const { record } = load(id);
       const running = record.state === 'running';
-      const digest = running ? exportChange(id) : undefined;
+      if (running) exportChange(id);
       if (!verifyChange(id)) {
         say(running ? `${id} kept running, so its agent can fix what failed` : `${id} not published`);
         return false;
       }
-      if (digest !== undefined) retire(id, digest);
+      if (running) retire(id);
       publish(id, options);
       return true;
     },

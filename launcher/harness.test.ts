@@ -419,6 +419,14 @@ describe('refresh', () => {
 });
 
 describe('finish', () => {
+  it('says where a finished change was exported to', () => {
+    const { h, remote, commit, home, said } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    assert.ok(said.includes(`repo/a's export is in ${join(home, 'runs/repo/a')}; no checkout has it until harness publish repo/a or harness ship repo/a`));
+  });
+
   it('refuses while the checkout has uncommitted changes', () => {
     const { h, remote, work } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
@@ -798,5 +806,25 @@ describe('the repo environment', () => {
     h.finish('repo/a', { yes: true });
     environment.postCreate = ['false'];
     assert.equal(h.verify('repo/a'), false);
+  });
+
+  it('points a refused verification at the change rebased onto main', () => {
+    const { h, remote, environment, commit, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    environment.refusal = 'refused';
+    assert.throws(() => h.verify('repo/a'),
+      new RegExp(`^Error: refused\\nthe change rebased onto main is in ${join(home, 'runs/repo/a')}/candidate-[0-9a-f]{40}\\.bundle$`));
+  });
+
+  it('points a failed verification at the change rebased onto main', () => {
+    const { h, remote, environment, commit, home, said } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.finish('repo/a', { yes: true });
+    environment.postCreate = ['false'];
+    h.verify('repo/a');
+    assert.match(said.at(-1) ?? '', new RegExp(`^the change rebased onto main is in ${join(home, 'runs/repo/a')}/candidate-[0-9a-f]{40}\\.bundle$`));
   });
 });

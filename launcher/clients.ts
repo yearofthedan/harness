@@ -14,7 +14,7 @@ const write = (file: string, clients: Clients): void => {
   renameSync(next, file);
 };
 
-export const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
+const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 
 export const admit = (file: string, name: string, models: string[]): string => {
   const token = randomBytes(32).toString('base64url');
