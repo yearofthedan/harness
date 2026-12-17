@@ -67,17 +67,26 @@ network and limits. A build is not limited by the proxy's allowlist: it uses the
 any `docker build` does, so whatever the environment needs from the internet, such as a browser for tests, comes in
 while its image builds.
 
-The harness applies these fields, and features' contributions to them:
+The harness applies these fields of the repo's own file:
 
 | Field | In a worker |
 | --- | --- |
 | `image`, `build`, `features` | the devcontainer CLI builds the image from them |
 | `forwardPorts` | each port opens on the Mac's 127.0.0.1 |
 | `postCreateCommand` | runs in `/work` at `start` and `refresh`, and before `verify`'s check |
+| `remoteUser` | the worker runs as this user, which must be the image's uid 1000 user |
 | `name`, `customizations`, `portsAttributes`, `otherPortsAttributes` | nothing: only an editor reads them |
 
-Any other field that sets something, such as `runArgs`, `mounts` or `postStartCommand`, stops `start`, `refresh` and
-`verify` with its name, since a worker would otherwise run differently from the editor. The image must be Debian- or
+`start`, `refresh` and `verify` stop, naming everything in one message, when:
+
+- the file sets any other field, such as `runArgs`, `mounts` or `postStartCommand`, since a worker would otherwise run
+  differently from the editor;
+- a feature asks for a run-time field such as `mounts`, `privileged`, `capAdd` or a lifecycle command other than
+  `postCreateCommand`;
+- the file sets `containerEnv` or `remoteEnv`: a worker's environment variables come from the harness alone, which never
+  gives a worker a token.
+
+What the base image declares, such as its default user, the harness layer replaces. The image must be Debian- or
 Ubuntu-based, because the harness layer installs git, tmux and socat with apt-get.
 
 `start` builds the environment as of the commit it starts from, `refresh` as of `main`, and `verify` as of the

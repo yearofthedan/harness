@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { admit, revoke, sha256 } from './clients.ts';
-import type { Command, Environment } from './environment.ts';
+import type { CheckedEnvironment, Command, Environment } from './environment.ts';
 import { corepackCache, type Forward, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 
@@ -19,7 +19,10 @@ export type Setup = {
   models: string[];
   settings: () => string;
   identity: () => Identity | undefined;
-  environment: (workspace: string, repo: string) => Environment;
+  environment: {
+    check(workspace: string, repo: string): CheckedEnvironment;
+    build(workspace: string, repo: string, checked: CheckedEnvironment): Environment;
+  };
   workerImage: string;
   layer: string;
   proxyImage: string;
@@ -155,11 +158,12 @@ export const harness = (setup: Setup) => {
   const scratch = (prefix: string) => mkdtempSync(join(tmpdir(), `harness-${prefix}-`));
 
   const environmentAt = (repository: string, rev: string, repo: string): Environment => {
-    step(`building the environment of ${repo} at ${rev.slice(0, 7)}`);
     const workspace = scratch('environment');
     try {
       run('tar', ['-x', '-C', workspace], { input: run('git', ['-C', repository, 'archive', '--format=tar', rev]), quiet: true });
-      return setup.environment(workspace, repo);
+      const checked = setup.environment.check(workspace, repo);
+      step(`building the environment of ${repo} at ${rev.slice(0, 7)}`);
+      return setup.environment.build(workspace, repo, checked);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }

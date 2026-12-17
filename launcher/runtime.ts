@@ -42,6 +42,7 @@ export type Runtime = {
   remove(container: string, options?: { keepVolume?: boolean }): void;
   list(): Container[];
   imageId(image: string): string;
+  uid(image: string, user: string): string | undefined;
 };
 
 const exists = (run: Run, kind: 'network' | 'container', name: string): boolean => {
@@ -199,5 +200,12 @@ export const docker = (run: Run): Runtime => ({
   },
   imageId(image) {
     return text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]));
+  },
+  uid(image, user) {
+    try {
+      return text(run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u', user], { quiet: true }));
+    } catch {
+      return undefined;
+    }
   },
 });

@@ -162,6 +162,7 @@ const localRuntime = (root: string): LocalRuntime => {
     ensureImage: () => false,
     hasImage: () => true,
     label: () => undefined,
+    uid: () => '1000',
   };
 };
 
@@ -176,12 +177,21 @@ const machine = (answers: boolean[] = []) => {
   const plugin = join(root, 'ponytail');
   mkdirSync(plugin);
   writeFileSync(join(plugin, 'marketplace.json'), '{}');
-  const environment = { forwardPorts: [] as number[], postCreate: ['true'] as Command[], built: [] as string[], layer: 'layer1' };
+  const environment = {
+    forwardPorts: [] as number[], postCreate: ['true'] as Command[], built: [] as string[], layer: 'layer1',
+    refusal: undefined as string | undefined,
+  };
   const h = harness({
     run,
-    environment: (workspace, repo) => {
-      environment.built.push(readFileSync(join(workspace, 'notes.md'), 'utf8'));
-      return { image: `harness-worker-${repo}:env`, forwardPorts: environment.forwardPorts, postCreate: environment.postCreate };
+    environment: {
+      check: () => {
+        if (environment.refusal !== undefined) throw new Error(environment.refusal);
+        return { forwardPorts: environment.forwardPorts, postCreate: environment.postCreate };
+      },
+      build: (workspace, repo, checked) => {
+        environment.built.push(readFileSync(join(workspace, 'notes.md'), 'utf8'));
+        return { image: `harness-worker-${repo}:env`, ...checked };
+      },
     },
     get layer() {
       return environment.layer;
@@ -772,6 +782,13 @@ describe('the repo environment', () => {
     assert.equal(h.verify('repo/a'), true);
     assert.deepEqual(environment.built, ['one\n', 'two\n']);
     assert.ok(runtime.ran.some((argv) => argv[0] === 'harness-verify-repo-a' && argv.at(-1) === 'touch created'));
+  });
+
+  it('reports a refused environment without saying it was building it', () => {
+    const { h, remote, environment, said } = machine();
+    environment.refusal = 'repo\'s devcontainer.json sets what the harness doesn\'t apply';
+    assert.throws(() => h.start({ repo: 'repo' }, { from: remote, name: 'a' }), /doesn't apply/);
+    assert.ok(!said.some((line) => line.includes('building the environment')));
   });
 
   it('fails a verification whose postCreateCommand fails, without running the check', () => {

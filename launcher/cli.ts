@@ -147,7 +147,7 @@ const h = harness({
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
   settings: workerSettings,
   identity: hostIdentity,
-  environment: environment.build,
+  environment,
   workerImage: workerImage.ref,
   layer: layer.ref.split(':')[1] ?? '',
   proxyImage: proxyImage.ref,

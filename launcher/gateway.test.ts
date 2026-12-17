@@ -46,6 +46,7 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
     ensureProxy: () => options.proxy ?? 'kept',
     label: (container: string) => labels.get(container),
     imageId: (ref: string) => `id-of-${ref}`,
+    uid: () => '1000',
     installTools: (_image: string, argv: string[]) => installs.push(argv),
     startGateway(spec: GatewaySpec) {
       started.push(spec);
