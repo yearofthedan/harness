@@ -14,7 +14,7 @@ export const portOffset = 10000;
 
 export type Forward = { port: number; host: number };
 
-export type Container = { change: string; state: string; age?: string; oomKilled: boolean };
+type Container = { change: string; state: string; age?: string; oomKilled: boolean };
 
 export type GatewaySpec = {
   image: string; argv: string[]; env: Record<string, string>; secrets: Record<string, string>; mounts: string[]; user: string;

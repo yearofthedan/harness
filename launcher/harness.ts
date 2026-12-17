@@ -10,7 +10,7 @@ import { type Run, text } from './shell.ts';
 export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
 export type Plugin = 'ponytail' | 'snippets';
 
-export type Setup = {
+type Setup = {
   run: Run;
   tools: () => Tools;
   archive: (plugin: Plugin, ref: string) => Buffer;
@@ -79,7 +79,7 @@ const nouns = ['badger', 'comet', 'falcon', 'fern', 'gecko', 'heron', 'koala', '
   'pebble', 'puffin', 'quokka', 'raven', 'robin', 'tiger', 'unicorn', 'walrus', 'willow', 'wombat', 'yak'];
 const pick = (words: string[]) => words[randomInt(words.length)];
 
-export type RepoSource = { repo: string; from?: string };
+type RepoSource = { repo: string; from?: string };
 
 export const repoSource = (spec: string | undefined, originUrl: () => string): RepoSource => {
   if (spec) {

@@ -2,9 +2,9 @@ import { type BrokerState, brokerPort, gatewayPort } from './gateway.ts';
 import { devcontainerCli } from './environment.ts';
 import { oomKilledNote } from './harness.ts';
 
-export type Line = { ok: boolean; text: string };
+type Line = { ok: boolean; text: string };
 
-export type Reach = number | string;
+type Reach = number | string;
 
 export type Probes = {
   node: string;

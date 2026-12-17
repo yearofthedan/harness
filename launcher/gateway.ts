@@ -18,7 +18,7 @@ export type Host = {
   user: string;
 };
 
-export type GatewaySetup = {
+type GatewaySetup = {
   home: string;
   runtime: Runtime;
   host: Host;
@@ -35,7 +35,7 @@ export type BrokerState = { state: 'harness'; pid: number } | { state: 'other'; 
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export const gatewayHealthz =
+const gatewayHealthz =
   `fetch('http://127.0.0.1:${gatewayPort}/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))`;
 
 const withoutProxy = ['env', '-u', 'HTTP_PROXY', '-u', 'HTTPS_PROXY', '-u', 'NO_PROXY', '-u', 'NODE_USE_ENV_PROXY'];

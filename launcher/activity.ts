@@ -12,7 +12,7 @@ export type Activity = {
 
 const keep = 30;
 
-export const activityDir = (home: string) => join(home, 'activity');
+const activityDir = (home: string) => join(home, 'activity');
 
 export const record = (home: string, argv: string[], now: () => number = Date.now) => {
   const dir = activityDir(home);

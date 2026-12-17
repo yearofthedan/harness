@@ -76,7 +76,7 @@ export const environmentOf = (repo: string, read: DevcontainerRead): CheckedEnvi
   return { forwardPorts: forwardPorts as number[], postCreate: postCreate as Command[], ...user };
 };
 
-export type EnvironmentSetup = { run: Run; runtime: Runtime; layer: Image; defaults: Image; context: string; scratch: () => string };
+type EnvironmentSetup = { run: Run; runtime: Runtime; layer: Image; defaults: Image; context: string; scratch: () => string };
 
 const configured = (workspace: string) =>
   existsSync(join(workspace, '.devcontainer', 'devcontainer.json')) || existsSync(join(workspace, '.devcontainer.json'));

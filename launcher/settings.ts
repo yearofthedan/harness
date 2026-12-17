@@ -1,4 +1,4 @@
-export type Carried = { carry: string[]; drop: string[] };
+type Carried = { carry: string[]; drop: string[] };
 
 type Listing = Record<string, { value: unknown }>;
 

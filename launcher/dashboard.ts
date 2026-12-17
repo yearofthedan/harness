@@ -3,7 +3,7 @@ import type { Activity } from './activity.ts';
 import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './harness.ts';
 
 
-export type DashboardSetup = {
+type DashboardSetup = {
   token: string;
   port: number;
   workers: () => Worker[];
@@ -17,7 +17,7 @@ export type DashboardSetup = {
 };
 
 export type Request = { method: string; url: string; headers: Record<string, string | undefined>; body: string };
-export type Response = { status: number; headers: Record<string, string>; body: string | Buffer };
+type Response = { status: number; headers: Record<string, string>; body: string | Buffer };
 
 const actions: Record<string, { running?: boolean; branch: boolean; argv: (id: string) => string[] }> = {
   refresh: { running: true, branch: false, argv: (id) => ['refresh', id] },
