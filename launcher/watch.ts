@@ -17,73 +17,94 @@ type WatchSetup = {
 export const heartbeatSeconds = 10;
 const fetchEveryMs = 60_000;
 
+type Answer = { result?: string; reason?: string; commit?: string };
+type WaitingRequest = { change: string; dir: string; n: number; sentAt: number };
+
+const changesWithRuns = (home: string, repo: string): string[] => {
+  const root = join(home, 'runs', repo);
+  if (!existsSync(root)) return [];
+  return readdirSync(root).filter((change) => existsSync(join(root, change, 'run.json')));
+};
+
+const unanswered = (dir: string): number[] => {
+  const outbox = join(dir, 'out');
+  if (!existsSync(outbox)) return [];
+  return readdirSync(outbox).map((name) => /^(\d+)\.json$/.exec(name)?.[1]).filter((n) => n !== undefined).map(Number)
+    .filter((n) => !existsSync(join(dir, 'in', `${n}.json`))).sort((a, b) => a - b);
+};
+
+const carryToNewest = (change: string, dir: string): WaitingRequest | undefined => {
+  const requests = unanswered(dir);
+  const newest = requests.at(-1);
+  if (newest === undefined) return undefined;
+  for (const older of requests.slice(0, -1)) writeAnswer(join(dir, 'in'), older, { result: 'carried', by: newest });
+  return { change, dir, n: newest, sentAt: statSync(join(dir, 'out', `${newest}.json`)).mtimeMs };
+};
+
+const sentFirst = (requests: (WaitingRequest | undefined)[]): WaitingRequest | undefined =>
+  requests.filter((request) => request !== undefined).sort((a, b) => a.sentAt - b.sentAt)[0];
+
+const answerOf = (dir: string, n: number, log: string): Answer => {
+  const answer = join(dir, 'in', `${n}.json`);
+  return existsSync(answer)
+    ? JSON.parse(readFileSync(answer, 'utf8'))
+    : { result: 'failed', reason: `ship ended without an answer; its output is in ${log}` };
+};
+
+const answerLine = (id: string, n: number, { result, commit, reason }: Answer) =>
+  `${id} request ${n}: ${result}${commit ? ` ${commit.slice(0, 7)}` : ''}${reason ? `: ${reason}` : ''}`;
+
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+const markWatched = (home: string, repo: string, changes: string[], at: number) => {
+  for (const change of changes) {
+    const inbox = join(home, 'runs', repo, change, 'in');
+    if (existsSync(inbox)) writeFileSync(join(inbox, 'watching'), `${new Date(at).toISOString()}\n`);
+  }
+};
+
+const fetchMirror = ({ fetch, say }: WatchSetup, repo: string) => {
+  try {
+    fetch(repo);
+  } catch (error) {
+    say(`fetching the mirror of ${repo} failed: ${errorText(error)}`);
+  }
+};
+
+const shipAndReport = ({ ship, say, notify }: WatchSetup, repo: string, { change, dir, n }: WaitingRequest): Promise<void> => {
+  const id = `${repo}/${change}`;
+  say(`${id} request ${n}`);
+  const log = join(dir, 'in', `${n}.log`);
+  rmSync(log, { force: true });
+  return ship(id, n, log).done.then(() => {
+    const answer = answerOf(dir, n, log);
+    say(answerLine(id, n, answer));
+    if (answer.result === 'stuck') notify(`${id} is stuck: ${answer.reason ?? ''}`);
+  }, (error: unknown) => {
+    say(`${id} request ${n}: ${errorText(error)}`);
+  });
+};
+
 export const watcher = (setup: WatchSetup) => {
-  const { home, say } = setup;
+  const { home } = setup;
   const now = setup.now ?? Date.now;
   const busy = new Map<string, Promise<void>>();
   const fetched = new Map<string, number>();
 
-  const runs = (repo: string): string[] => {
-    const root = join(home, 'runs', repo);
-    if (!existsSync(root)) return [];
-    return readdirSync(root).filter((change) => existsSync(join(root, change, 'run.json')));
-  };
-
-  const pending = (dir: string): number[] => {
-    const outbox = join(dir, 'out');
-    if (!existsSync(outbox)) return [];
-    return readdirSync(outbox).map((name) => /^(\d+)\.json$/.exec(name)?.[1]).filter((n) => n !== undefined).map(Number)
-      .filter((n) => !existsSync(join(dir, 'in', `${n}.json`))).sort((a, b) => a - b);
-  };
-
-  const sent = (dir: string, n: number) => statSync(join(dir, 'out', `${n}.json`)).mtimeMs;
-
-  const begin = (repo: string, change: string, dir: string, n: number) => {
-    const id = `${repo}/${change}`;
-    say(`${id} request ${n}`);
-    const log = join(dir, 'in', `${n}.log`);
-    rmSync(log, { force: true });
-    const finished = setup.ship(id, n, log).done.then(() => {
-      const answer = join(dir, 'in', `${n}.json`);
-      const result: { result?: string; reason?: string; commit?: string } = existsSync(answer)
-        ? JSON.parse(readFileSync(answer, 'utf8')) : { result: 'failed', reason: `ship ended without an answer; its output is in ${log}` };
-      say(`${id} request ${n}: ${result.result}${result.commit ? ` ${result.commit.slice(0, 7)}` : ''}`
-        + `${result.reason ? `: ${result.reason}` : ''}`);
-      if (result.result === 'stuck') setup.notify(`${id} is stuck: ${result.reason ?? ''}`);
-    }, (error: unknown) => {
-      say(`${id} request ${n}: ${error instanceof Error ? error.message : String(error)}`);
-    }).finally(() => {
-      busy.delete(repo);
-    });
-    busy.set(repo, finished);
+  const fetchWhenDue = (repo: string) => {
+    if (now() - (fetched.get(repo) ?? 0) < fetchEveryMs) return;
+    fetched.set(repo, now());
+    fetchMirror(setup, repo);
   };
 
   const pass = () => {
     for (const repo of autoShipRepos(home)) {
-      const changes = runs(repo);
-      for (const change of changes) {
-        const inbox = join(home, 'runs', repo, change, 'in');
-        if (existsSync(inbox)) writeFileSync(join(inbox, 'watching'), `${new Date(now()).toISOString()}\n`);
-      }
+      const changes = changesWithRuns(home, repo);
+      markWatched(home, repo, changes, now());
       if (busy.has(repo)) continue;
-      if (now() - (fetched.get(repo) ?? 0) >= fetchEveryMs) {
-        fetched.set(repo, now());
-        try {
-          setup.fetch(repo);
-        } catch (error) {
-          say(`fetching the mirror of ${repo} failed: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-      const waiting = changes.flatMap((change) => {
-        const dir = join(home, 'runs', repo, change);
-        const requests = pending(dir);
-        const newest = requests.at(-1);
-        if (newest === undefined) return [];
-        for (const older of requests.slice(0, -1)) writeAnswer(join(dir, 'in'), older, { result: 'carried', by: newest });
-        return [{ change, dir, n: newest, at: sent(dir, newest) }];
-      }).sort((a, b) => a.at - b.at);
-      const first = waiting[0];
-      if (first) begin(repo, first.change, first.dir, first.n);
+      fetchWhenDue(repo);
+      const next = sentFirst(changes.map((change) => carryToNewest(change, join(home, 'runs', repo, change))));
+      if (next) busy.set(repo, shipAndReport(setup, repo, next).finally(() => busy.delete(repo)));
     }
   };
 
