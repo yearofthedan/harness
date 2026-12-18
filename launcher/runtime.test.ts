@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { docker } from './runtime.ts';
+import { commandsOf } from './shell.ts';
 import type { Run } from './ports/process.ts';
 
 describe('ensureProxy', () => {
@@ -12,7 +13,7 @@ describe('ensureProxy', () => {
       if (args[0] === 'image') return Buffer.from('sha256:new\n');
       return Buffer.alloc(0);
     };
-    return { calls, runtime: docker(run) };
+    return { calls, runtime: docker(commandsOf(run)) };
   };
 
   it('keeps a proxy that runs the current image', () => {
@@ -36,7 +37,7 @@ describe('startGateway', () => {
       calls.push({ args, env: options.env });
       return Buffer.alloc(0);
     };
-    docker(run).startGateway({
+    docker(commandsOf(run)).startGateway({
       image: 'harness-worker:abc', user: '501:20', version: 'sha256:x+omp-1-bun-2', argv: ['omp', 'auth-gateway', 'serve'],
       env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: 'http://host.lima.internal:8765' },
       secrets: { OMP_AUTH_BROKER_TOKEN: 'secret' }, mounts: ['harness-tools:/opt/tools:ro'],

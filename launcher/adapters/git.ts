@@ -1,11 +1,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Candidate, Git } from '../ports/git.ts';
-import type { Run } from '../ports/process.ts';
-import { text } from '../shell.ts';
+import type { Commands } from '../ports/process.ts';
 
-export const hostGit = (run: Run, home: string): Git => {
-  const git = (args: string[], quiet = false) => text(run('git', args, { quiet }));
+export const hostGit = ({ run, read }: Commands, home: string): Git => {
+  const git = (args: string[], quiet = false) => read('git', args, { quiet });
   const mirrorPath = (repo: string) => join(home, 'mirrors', `${repo}.git`);
 
   return {

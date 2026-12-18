@@ -24,9 +24,11 @@ import { gatewayControl } from './gateway.ts';
 import { dockerProblem } from './docker-probe.ts';
 import { confined, docker, gateway, network } from './runtime.ts';
 import { carried, yaml } from './settings.ts';
-import { run, text } from './shell.ts';
+import { commands } from './shell.ts';
 import { autoShipRepos, setAutoShip, shipping } from './auto-ship.ts';
 import { heartbeatSeconds, watchControl, watcher } from './watch.ts';
+
+const { run, read } = commands;
 
 const usage = `usage: harness <command> [arguments] [options]
 
@@ -88,7 +90,7 @@ const root = join(import.meta.dirname, '..', '..');
 const layer = image(root, 'worker');
 const proxyImage = image(root, 'proxy');
 const environment = environments({
-  run, runtime: docker(run), layer, defaults: image(root, 'default'), context: root,
+  commands, runtime: docker(commands), layer, defaults: image(root, 'default'), context: root,
   scratch: () => mkdtempSync(join(tmpdir(), 'harness-environment-')),
 });
 const workerImage = { ref: environment.defaultImage, ensure: environment.ensureDefault };
@@ -99,14 +101,14 @@ const sources: Record<Plugin, { url: string; paths: string[] }> = {
 };
 const mirror = (plugin: Plugin) => join(home, 'tools', `${plugin}.git`);
 const npmVersion = (pkg: string, version: string) =>
-  version === 'latest' ? text(run('npm', ['view', `${pkg}@latest`, 'version'])) : version;
+  version === 'latest' ? read('npm', ['view', `${pkg}@latest`, 'version']) : version;
 
 const commit = (plugin: Plugin, version: string): string => {
   const path = mirror(plugin);
   if (existsSync(path)) run('git', ['-C', path, 'fetch', '--quiet', '--prune', 'origin']);
   else run('git', ['clone', '--quiet', '--mirror', sources[plugin].url, path]);
   const ref = version === 'latest' ? 'HEAD' : version;
-  return text(run('git', ['-C', path, 'rev-parse', '--verify', `${ref}^{commit}`]));
+  return read('git', ['-C', path, 'rev-parse', '--verify', `${ref}^{commit}`]);
 };
 
 const tools = (): Tools => ({
@@ -118,7 +120,7 @@ const tools = (): Tools => ({
 
 const seedSettings = (): string => {
   try {
-    const listing = JSON.parse(text(run('omp', ['config', 'list', '--scope', 'global', '--json'], { quiet: true })));
+    const listing = JSON.parse(read('omp', ['config', 'list', '--scope', 'global', '--json'], { quiet: true }));
     return yaml(carried(listing, JSON.parse(readFileSync(join(import.meta.dirname, '..', 'omp-settings.json'), 'utf8'))));
   } catch {
     return '';
@@ -141,7 +143,7 @@ const workerSettings = () => {
 
 const hostIdentity = (): Identity | undefined => {
   try {
-    const setting = (key: string) => text(run('git', ['config', '--get', key], { quiet: true }));
+    const setting = (key: string) => read('git', ['config', '--get', key], { quiet: true });
     const identity = { name: setting('user.name'), email: setting('user.email') };
     return identity.name && identity.email ? identity : undefined;
   } catch {
@@ -153,8 +155,8 @@ const h = harness({
   run,
   tools,
   archive: (plugin, ref) => run('git', ['-C', mirror(plugin), 'archive', '--format=tar', ref, ...sources[plugin].paths]),
-  runtime: docker(run),
-  git: hostGit(run, home),
+  runtime: docker(commands),
+  git: hostGit(commands, home),
   tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
   runs: runFiles(home),
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
@@ -170,8 +172,8 @@ const h = harness({
 
 const control = gatewayControl({
   home,
-  runtime: docker(run),
-  host: brokerHost(run),
+  runtime: docker(commands),
+  host: brokerHost(commands),
   versions: () => ({ omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp), bun: npmVersion('bun', wanted.bun) }),
   hostName: process.env.HARNESS_HOST ?? 'host.lima.internal',
   worker: workerImage,
@@ -180,7 +182,7 @@ const control = gatewayControl({
   say,
 });
 
-const watches = watchControl(home, watcherHost(run, join(import.meta.dirname, 'cli.ts')), say);
+const watches = watchControl(home, watcherHost(read, join(import.meta.dirname, 'cli.ts')), say);
 
 const probeScript = `
 const reach = async (url) => {
@@ -208,20 +210,20 @@ const probes: Probes = {
   }),
   omp: () => {
     try {
-      return text(run('omp', ['--version'], { quiet: true })).replace(/^omp\//, '');
+      return read('omp', ['--version'], { quiet: true }).replace(/^omp\//, '');
     } catch {
       return undefined;
     }
   },
   devcontainer: () => {
     try {
-      return text(run('npx', ['--yes', devcontainerCli, '--version'], { quiet: true }));
+      return read('npx', ['--yes', devcontainerCli, '--version'], { quiet: true });
     } catch {
       return undefined;
     }
   },
   broker: () => control.broker(),
-  gateway: () => docker(run).state(gateway),
+  gateway: () => docker(commands).state(gateway),
   clients: () => {
     const path = join(home, 'gateway', 'clients.json');
     try {
@@ -233,14 +235,14 @@ const probes: Probes = {
   },
   proxy: () => {
     try {
-      docker(run).ensureProxy(proxyImage.ref);
+      docker(commands).ensureProxy(proxyImage.ref);
       return undefined;
     } catch (error) {
       return `harness-proxy did not start: ${error instanceof Error ? error.message : error}`;
     }
   },
-  fromWorker: () => JSON.parse(text(run('docker', ['run', '--rm', '--network', network, ...confined,
-    workerImage.ref, 'node', '--input-type=module', '-e', probeScript]))),
+  fromWorker: () => JSON.parse(read('docker', ['run', '--rm', '--network', network, ...confined,
+    workerImage.ref, 'node', '--input-type=module', '-e', probeScript])),
 };
 
 const needsDocker = ['start', 'refresh', 'attach', 'list', 'discard', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
@@ -261,7 +263,7 @@ try {
       await control.catchUp();
       watches.up(true);
       {
-        const started = h.start(repoSource(id || undefined, () => text(run('git', ['remote', 'get-url', 'origin'], { quiet: true }))),
+        const started = h.start(repoSource(id || undefined, () => read('git', ['remote', 'get-url', 'origin'], { quiet: true })),
           { from: values.from, base: values.base, name: values.name });
         activity?.done(0);
         if (values.detach) console.log(`harness attach ${started} opens its omp`);

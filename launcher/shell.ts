@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import type { Run } from './ports/process.ts';
+import type { Commands, Run } from './ports/process.ts';
 
 export const run: Run = (command, args, options = {}) => {
   const result = spawnSync(command, args, {
@@ -14,4 +14,6 @@ export const run: Run = (command, args, options = {}) => {
   return result.stdout ?? Buffer.alloc(0);
 };
 
-export const text = (output: Buffer): string => output.toString('utf8').trim();
+export const commandsOf = (run: Run): Commands => ({ run, read: (command, args, options) => run(command, args, options).toString('utf8').trim() });
+
+export const commands = commandsOf(run);

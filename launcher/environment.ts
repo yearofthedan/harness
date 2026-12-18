@@ -2,8 +2,7 @@ import { cpSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Image } from './images.ts';
 import { portOffset, type Runtime } from './runtime.ts';
-import type { Run } from './ports/process.ts';
-import { text } from './shell.ts';
+import type { Commands } from './ports/process.ts';
 
 export const devcontainerCli = '@devcontainers/cli@0.93.0';
 
@@ -46,10 +45,10 @@ const refusal = (field: string) => environmentVariableFields.has(field)
   ? `${field}: a worker's environment variables come from the harness alone, which never gives a worker a token`
   : field;
 
-const refusals = (read: DevcontainerRead): string[] => {
-  const fromOwn = Object.entries(read.configuration).filter(([field, value]) => !accepted.has(field) && sets(value))
+const refusals = (config: DevcontainerRead): string[] => {
+  const fromOwn = Object.entries(config.configuration).filter(([field, value]) => !accepted.has(field) && sets(value))
     .map(([field]) => refusal(field));
-  const fromFeatures = (read.featuresConfiguration?.featureSets ?? []).flatMap((set) => set.features ?? [])
+  const fromFeatures = (config.featuresConfiguration?.featureSets ?? []).flatMap((set) => set.features ?? [])
     .flatMap((feature) => {
       const fields = featureRunTimeFields.filter((field) => sets(feature[field]));
       return fields.length > 0 ? [`${fields.join(', ')}, from the feature ${String(feature.id)}: remove that feature`] : [];
@@ -80,19 +79,19 @@ const runnablePostCreate = (repo: string, merged: Configuration): Command[] => {
   return commands;
 };
 
-export const environmentOf = (repo: string, read: DevcontainerRead): CheckedEnvironment => {
-  const refused = refusals(read);
+export const environmentOf = (repo: string, config: DevcontainerRead): CheckedEnvironment => {
+  const refused = refusals(config);
   if (refused.length > 0) {
     throw new Error(`${repo}'s devcontainer.json sets what the harness doesn't apply, so a worker would run differently `
       + `from your editor; remove these:\n${refused.map((line) => `  ${line}`).join('\n')}`);
   }
-  const { remoteUser } = read.configuration;
+  const { remoteUser } = config.configuration;
   const user = typeof remoteUser === 'string' && remoteUser !== '' ? { user: remoteUser } : {};
-  const merged = read.mergedConfiguration;
+  const merged = config.mergedConfiguration;
   return { forwardPorts: forwardablePorts(repo, merged), postCreate: runnablePostCreate(repo, merged), ...user };
 };
 
-type EnvironmentSetup = { run: Run; runtime: Runtime; layer: Image; defaults: Image; context: string; scratch: () => string };
+type EnvironmentSetup = { commands: Commands; runtime: Runtime; layer: Image; defaults: Image; context: string; scratch: () => string };
 
 const configured = (workspace: string) =>
   existsSync(join(workspace, '.devcontainer', 'devcontainer.json')) || existsSync(join(workspace, '.devcontainer.json'));
@@ -107,8 +106,8 @@ const requireWorkerUser = (runtime: Runtime, image: string, repo: string, user: 
     + `${workerUid}; set remoteUser to the image's uid ${workerUid} user, or remove it`);
 };
 
-export const environments = ({ run, runtime, layer, context, defaults, scratch }: EnvironmentSetup) => {
-  const cli = (args: string[]) => JSON.parse(text(run('npx', ['--yes', devcontainerCli, ...args], { quiet: true })));
+export const environments = ({ commands: { run, read }, runtime, layer, context, defaults, scratch }: EnvironmentSetup) => {
+  const cli = (args: string[]) => JSON.parse(read('npx', ['--yes', devcontainerCli, ...args], { quiet: true }));
 
   const tag = (ref: string) => ref.split(':')[1] ?? '';
 

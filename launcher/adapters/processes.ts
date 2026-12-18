@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import type { Run } from '../ports/process.ts';
-import { text } from '../shell.ts';
+import type { Read } from '../ports/process.ts';
 
 export const alive = (pid: number): boolean => {
   try {
@@ -21,9 +20,9 @@ export const spawnDetached = (command: string, args: string[], log: string, name
   return child.pid;
 };
 
-export const commandLineHas = (run: Run, pid: number, fragment: string): boolean => {
+export const commandLineHas = (read: Read, pid: number, fragment: string): boolean => {
   try {
-    return text(run('ps', ['-p', String(pid), '-o', 'command='], { quiet: true })).includes(fragment);
+    return read('ps', ['-p', String(pid), '-o', 'command='], { quiet: true }).includes(fragment);
   } catch {
     return false;
   }

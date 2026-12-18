@@ -1,7 +1,6 @@
 import type { Forward } from './domain/run.ts';
 import type { Image } from './images.ts';
-import type { Run } from './ports/process.ts';
-import { text } from './shell.ts';
+import type { Commands, RunOptions } from './ports/process.ts';
 
 export const network = 'harness';
 export const proxy = 'harness-proxy';
@@ -47,55 +46,55 @@ export type Runtime = {
   uid(image: string, user: string): string | undefined;
 };
 
-const tryDocker = (run: Run, args: string[], options: Parameters<Run>[2] = { quiet: true }): boolean => {
+const tryDocker = (commands: Commands, args: string[], options: RunOptions = { quiet: true }): boolean => {
   try {
-    run('docker', args, options);
+    commands.run('docker', args, options);
     return true;
   } catch {
     return false;
   }
 };
 
-const tryDockerOutput = (run: Run, args: string[]): string | undefined => {
+const tryDockerOutput = (commands: Commands, args: string[]): string | undefined => {
   try {
-    return text(run('docker', args, { quiet: true }));
+    return commands.read('docker', args, { quiet: true });
   } catch {
     return undefined;
   }
 };
 
-const exists = (run: Run, kind: 'network' | 'container', name: string): boolean => tryDocker(run, [kind, 'inspect', name]);
+const exists = (commands: Commands, kind: 'network' | 'container', name: string): boolean => tryDocker(commands, [kind, 'inspect', name]);
 
-const startRelay = (run: Run, change: string, worker: string, { port, host }: Forward, image: string): Forward => {
+const startRelay = (commands: Commands, change: string, worker: string, { port, host }: Forward, image: string): Forward => {
   const inner = port + portOffset;
   const relay = `${worker}-port-${port}`;
   for (let offered = host; offered < host + 20; offered += 1) {
-    const started = tryDocker(run, ['run', '-d', '--name', relay, '--label', `${relayLabel}=${change}`,
+    const started = tryDocker(commands, ['run', '-d', '--name', relay, '--label', `${relayLabel}=${change}`,
       '--restart', 'unless-stopped', ...confined, '-p', `127.0.0.1:${offered}:${inner}`, image,
-      'socat', `TCP-LISTEN:${inner},fork,reuseaddr`, `TCP:${worker}:${inner}`]) && tryDocker(run, ['network', 'connect', network, relay]);
+      'socat', `TCP-LISTEN:${inner},fork,reuseaddr`, `TCP:${worker}:${inner}`]) && tryDocker(commands, ['network', 'connect', network, relay]);
     if (started) return { port, host: offered };
-    run('docker', ['rm', '-f', relay], { quiet: true });
+    commands.run('docker', ['rm', '-f', relay], { quiet: true });
   }
   throw new Error(`127.0.0.1 has no free port from ${host} to ${host + 19} for ${change}'s port ${port}`);
 };
 
-const runsImage = (run: Run, container: string, image: string): boolean =>
-  text(run('docker', ['container', 'inspect', '--format', '{{.Image}}', container]))
-    === text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]));
+const runsImage = (commands: Commands, container: string, image: string): boolean =>
+  commands.read('docker', ['container', 'inspect', '--format', '{{.Image}}', container])
+    === commands.read('docker', ['image', 'inspect', '--format', '{{.Id}}', image]);
 
-const oomKilledContainers = (run: Run, containers: string[]): Set<string> => {
-  const lines = text(run('docker', ['container', 'inspect', '--format', '{{.Name}}\t{{.State.OOMKilled}}', ...containers]));
+const oomKilledContainers = (commands: Commands, containers: string[]): Set<string> => {
+  const lines = commands.read('docker', ['container', 'inspect', '--format', '{{.Name}}\t{{.State.OOMKilled}}', ...containers]);
   return new Set(lines.split('\n').map((line) => line.split('\t'))
     .filter(([, killed]) => killed === 'true').map(([name = '']) => name.replace(/^\//, '')));
 };
 
-const ensureProxy = (run: Run, image: string): 'kept' | 'started' | 'replaced' => {
-  if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);
-  const found = exists(run, 'container', proxy);
-  if (found && runsImage(run, proxy, image)) return 'kept';
-  if (found) run('docker', ['rm', '-f', proxy], { quiet: true });
-  run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
-  run('docker', ['network', 'connect', network, proxy]);
+const ensureProxy = (commands: Commands, image: string): 'kept' | 'started' | 'replaced' => {
+  if (!exists(commands, 'network', network)) commands.run('docker', ['network', 'create', '--internal', network]);
+  const found = exists(commands, 'container', proxy);
+  if (found && runsImage(commands, proxy, image)) return 'kept';
+  if (found) commands.run('docker', ['rm', '-f', proxy], { quiet: true });
+  commands.run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
+  commands.run('docker', ['network', 'connect', network, proxy]);
   return found ? 'replaced' : 'started';
 };
 
@@ -106,88 +105,88 @@ const gatewayRunArgs = ({ image, argv, env, secrets, mounts, user, version }: Ga
   ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv,
 ];
 
-const workerContainers = (run: Run): Container[] => {
-  const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Names}}\t{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]));
+const workerContainers = (commands: Commands): Container[] => {
+  const lines = commands.read('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Names}}\t{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]);
   if (lines === '') return [];
   const rows = lines.split('\n').map((line) => line.split('\t'));
-  const killed = oomKilledContainers(run, rows.map(([name = '']) => name));
+  const killed = oomKilledContainers(commands, rows.map(([name = '']) => name));
   return rows.map(([name = '', change = '', state = '', age]) => ({ change, state, age, oomKilled: killed.has(name) }));
 };
 
-export const docker = (run: Run): Runtime => ({
+export const docker = (commands: Commands): Runtime => ({
   ensureImage(image, context, args = {}) {
     if (this.hasImage(image.ref)) return false;
-    run('docker', ['build', '-f', image.containerfile, '-t', image.ref, '-t', image.name,
+    commands.run('docker', ['build', '-f', image.containerfile, '-t', image.ref, '-t', image.name,
       ...Object.entries(args).flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]), context], { terminal: true });
     return true;
   },
   hasImage(ref) {
-    return tryDocker(run, ['image', 'inspect', ref]);
+    return tryDocker(commands, ['image', 'inspect', ref]);
   },
   startRelays(change, worker, ports, image) {
     this.removeRelays(change);
-    return ports.map((forward) => startRelay(run, change, worker, forward, image));
+    return ports.map((forward) => startRelay(commands, change, worker, forward, image));
   },
   removeRelays(change) {
-    const relays = text(run('docker', ['ps', '-aq', '--filter', `label=${relayLabel}=${change}`]));
-    if (relays !== '') run('docker', ['rm', '-f', ...relays.split('\n')], { quiet: true });
+    const relays = commands.read('docker', ['ps', '-aq', '--filter', `label=${relayLabel}=${change}`]);
+    if (relays !== '') commands.run('docker', ['rm', '-f', ...relays.split('\n')], { quiet: true });
   },
   ensureProxy(image) {
-    return ensureProxy(run, image);
+    return ensureProxy(commands, image);
   },
   label(container, key) {
-    const value = tryDockerOutput(run, ['container', 'inspect', '--format', `{{index .Config.Labels "${key}"}}`, container]);
+    const value = tryDockerOutput(commands, ['container', 'inspect', '--format', `{{index .Config.Labels "${key}"}}`, container]);
     return value === '' || value === '<no value>' ? undefined : value;
   },
   startGateway(spec) {
-    run('docker', gatewayRunArgs(spec), { env: { ...process.env, ...spec.secrets } });
-    run('docker', ['network', 'connect', network, gateway]);
+    commands.run('docker', gatewayRunArgs(spec), { env: { ...process.env, ...spec.secrets } });
+    commands.run('docker', ['network', 'connect', network, gateway]);
   },
   state(container) {
-    return tryDockerOutput(run, ['container', 'inspect', '--format', '{{.State.Status}}', container]);
+    return tryDockerOutput(commands, ['container', 'inspect', '--format', '{{.State.Status}}', container]);
   },
   installTools(image, argv) {
-    run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv],
+    commands.run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv],
       { terminal: true });
   },
   startWorker(container, change, image, mounts) {
-    run('docker', ['volume', 'create', container]);
-    run('docker', ['run', '-d', '--name', container, '--label', `${label}=${change}`, '--network', network,
+    commands.run('docker', ['volume', 'create', container]);
+    commands.run('docker', ['run', '-d', '--name', container, '--label', `${label}=${change}`, '--network', network,
       '-v', `${container}:/work`, ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
   },
   startRunner(container, image, mounts) {
-    run('docker', ['run', '-d', '--name', container, '--network', network,
+    commands.run('docker', ['run', '-d', '--name', container, '--network', network,
       ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
   },
   start(container) {
-    run('docker', ['start', container], { quiet: true });
+    commands.run('docker', ['start', container], { quiet: true });
   },
   exec(container, argv, input) {
-    return run('docker', ['exec', ...(input === undefined ? [] : ['-i']), container, ...argv], { input });
+    return commands.run('docker', ['exec', ...(input === undefined ? [] : ['-i']), container, ...argv], { input });
   },
   output(container, argv) {
-    return text(run('docker', ['exec', container, ...argv]));
+    return commands.read('docker', ['exec', container, ...argv]);
   },
   stream(container, argv) {
-    run('docker', ['exec', container, ...argv], { terminal: true });
+    commands.run('docker', ['exec', container, ...argv], { terminal: true });
   },
   passes(container, argv) {
-    return tryDocker(run, ['exec', container, ...argv], { terminal: true });
+    return tryDocker(commands, ['exec', container, ...argv], { terminal: true });
   },
   attach(container) {
-    run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
+    commands.run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
   },
   remove(container, options = {}) {
-    run('docker', ['rm', '-f', container], { quiet: true });
-    if (!options.keepVolume) tryDocker(run, ['volume', 'rm', container]);
+    commands.run('docker', ['rm', '-f', container], { quiet: true });
+    if (!options.keepVolume) tryDocker(commands, ['volume', 'rm', container]);
   },
   list() {
-    return workerContainers(run);
+    return workerContainers(commands);
   },
   imageId(image) {
-    return text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]));
+    return commands.read('docker', ['image', 'inspect', '--format', '{{.Id}}', image]);
   },
   uid(image, user) {
-    return tryDockerOutput(run, ['run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u', user]);
+    return tryDockerOutput(commands, ['run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u', user]);
   },
 });

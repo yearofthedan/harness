@@ -1,5 +1,7 @@
-export type Run = (
-  command: string,
-  args: string[],
-  options?: { input?: Buffer | string; cwd?: string; env?: NodeJS.ProcessEnv; terminal?: boolean; quiet?: boolean },
-) => Buffer;
+export type RunOptions = { input?: Buffer | string; cwd?: string; env?: NodeJS.ProcessEnv; terminal?: boolean; quiet?: boolean };
+
+export type Run = (command: string, args: string[], options?: RunOptions) => Buffer;
+
+export type Read = (command: string, args: string[], options?: RunOptions) => string;
+
+export type Commands = { run: Run; read: Read };

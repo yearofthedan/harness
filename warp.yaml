@@ -24,7 +24,7 @@ root:
         adapters:
           description: "The host's side of each port: git through the command line, run files and worker tokens under the harness home, and starting, finding and stopping the broker and watcher processes"
           dir: adapters
-          dependencies: [domain, gateway, ports, shell, watch, 'node:child_process', 'node:crypto', 'node:fs', 'node:net', 'node:os', 'node:path']
+          dependencies: [domain, gateway, ports, watch, 'node:child_process', 'node:crypto', 'node:fs', 'node:net', 'node:os', 'node:path']
           exposes: all
         shell:
           description: 'Running a host command and reading its output'
@@ -44,7 +44,7 @@ root:
         runtime:
           description: 'The containers, networks and volumes the harness runs on, and the docker commands behind them'
           files: runtime.ts
-          dependencies: [domain, images, ports, shell]
+          dependencies: [domain, images, ports]
           exposes: all
         dockerProbe:
           description: 'Telling whether the docker CLI is installed and reaches a container runtime'
@@ -54,7 +54,7 @@ root:
         environment:
           description: "Reading a repo's devcontainer.json into the environment its workers are built from"
           files: environment.ts
-          dependencies: [images, ports, runtime, shell, 'node:fs', 'node:path']
+          dependencies: [images, ports, runtime, 'node:fs', 'node:path']
           exposes: all
         settings:
           description: "Picking the user's omp settings that carry into a worker, written as YAML"

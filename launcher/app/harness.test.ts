@@ -11,7 +11,9 @@ import { harness, type Identity } from './harness.ts';
 import type { Command } from '../environment.ts';
 import type { Forward } from '../domain/run.ts';
 import type { Runtime } from '../runtime.ts';
-import { run, text } from '../shell.ts';
+import { commands } from '../shell.ts';
+
+const { run, read } = commands;
 
 const identity = {
   GIT_AUTHOR_NAME: 'Test',
@@ -21,7 +23,7 @@ const identity = {
 };
 Object.assign(process.env, identity);
 
-const git = (cwd: string, ...args: string[]) => text(run('git', args, { cwd }));
+const git = (cwd: string, ...args: string[]) => read('git', args, { cwd });
 
 const origin = (root: string): string => {
   const work = join(root, 'origin-work');
@@ -134,7 +136,7 @@ const localRuntime = (root: string): LocalRuntime => {
       killed.delete(container);
     },
     exec: inside,
-    output: (container, argv) => text(inside(container, argv)),
+    output: (container, argv) => inside(container, argv).toString('utf8').trim(),
     stream(container, argv) {
       if (argv[0] === 'sh') ran.push([container, ...argv]);
       inside(container, argv);
@@ -205,7 +207,7 @@ const machine = (answers: boolean[] = []) => {
     settings: () => 'theme:\n  dark: titanium\n',
     identity: () => author.current,
     runtime,
-    git: hostGit(run, home),
+    git: hostGit(commands, home),
     tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
     runs: runFiles(home),
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
@@ -640,7 +642,7 @@ describe('a request from the worker', () => {
     assert.equal(existsSync(join(home, 'runs/repo/a')), false);
     const history = join(home, 'history/repo/a');
     assert.match(readFileSync(join(history, 'log.jsonl'), 'utf8'), /"result":"shipped"/);
-    assert.match(text(run('tar', ['-t', '-f', join(history, 'agent.tar')])), /lessons\/inbox\.md/);
+    assert.match(read('tar', ['-t', '-f', join(history, 'agent.tar')]), /lessons\/inbox\.md/);
   });
 
   it('ends a worker on a done request with nothing left to ship', () => {
@@ -687,7 +689,7 @@ describe('workers', () => {
 
 describe('git identity', () => {
   const identityOf = (work: string) =>
-    ['user.name', 'user.email'].map((key) => text(run('git', ['-C', work, 'config', '--local', '--get', key])));
+    ['user.name', 'user.email'].map((key) => read('git', ['-C', work, 'config', '--local', '--get', key]));
 
   it('start makes the worker commit as the host git identity', () => {
     const { h, remote, work, said } = machine();
