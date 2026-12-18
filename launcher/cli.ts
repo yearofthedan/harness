@@ -98,7 +98,7 @@ const workerImage = { ref: environment.defaultImage, ensure: environment.ensureD
 const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
 const sources: Record<Plugin, { url: string; paths: string[] }> = {
   ponytail: { url: 'https://github.com/DietrichGebert/ponytail', paths: [] },
-  snippets: { url: 'https://github.com/yearofthedan/snippets', paths: ['.claude-plugin', 'plugins'] },
+  snippets: { url: 'https://github.com/yearofthedan/snippets', paths: ['.claude-plugin', 'plugins', 'harness/plugin'] },
 };
 const mirror = (plugin: Plugin) => join(home, 'tools', `${plugin}.git`);
 const npmVersion = (pkg: string, version: string) =>

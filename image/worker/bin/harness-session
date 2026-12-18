@@ -19,6 +19,7 @@ plugin() {
 plugin ponytail ponytail@ponytail
 plugin snippets dev-skills@snippets
 plugin snippets dev-mainline@snippets
+plugin snippets harness-worker@snippets
 cd /work
 tmux kill-session -t omp 2>/dev/null || true
 exec tmux new-session -d -s omp -c /work -e "PATH=$PATH" omp --config /opt/harness/omp/config.yml --session-id "$session"

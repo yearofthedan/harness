@@ -1,0 +1,14 @@
+{
+  "name": "harness-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "omp": {
+    "extensions": [
+      "./extensions/integrate.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test 'extensions/*.test.ts'"
+  }
+}

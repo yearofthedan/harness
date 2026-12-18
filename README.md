@@ -40,7 +40,7 @@ These are installed when a worker starts, so they stay current without an image 
   version pair into the `harness-tools` volume, which workers mount read-only;
 - Ponytail and the snippets repo at the refs `tools.json` names (`latest` is the default branch), from mirrors under
   `~/.harness/tools/`; each is registered as a local marketplace, and from snippets a worker installs
-  `dev-skills@snippets` and `dev-mainline@snippets`;
+  `dev-skills@snippets`, `dev-mainline@snippets` and `harness-worker@snippets`;
 - whatever the environment's `postCreateCommand` installs, such as the repo's dependencies. Three shared volumes keep a
   pnpm install fast: `harness-pnpm-store` holds the packages, `harness-corepack` the pnpm version the repo's
   `packageManager` names, and `harness-pnpm-cache` pnpm's metadata, which records a lockfile already checked against its
@@ -180,8 +180,10 @@ seconds.
 
 ## Shipping from the worker
 
-A worker asks the host to ship by writing to request folders mounted from its run. dev-mainline's
-[`integrate`](../plugins/dev-mainline/extensions/integrate.ts) tool writes these requests. The folders hold:
+A worker asks the host to ship by writing to request folders mounted from its run. The [`integrate`](plugin/extensions/integrate.ts) tool of
+[`harness-worker`](plugin/package.json), the plugin installed only in workers, rebases the branch onto `origin/main` and
+writes the request. Each answer from the host reaches the session as a message: a failure at the agent's next step, any other answer at its
+next turn. Only a `done` request waits for its answer. The folders hold:
 
 ```text
 ~/.harness/runs/warp/hopeful-otter/
