@@ -58,7 +58,7 @@ describe('autoShipRepos', () => {
 });
 
 describe('watcher', () => {
-  it('tells only workers of listed repos it is watching, and fetches their mirrors', () => {
+  it('marks workers of listed repos as watched, and fetches those repos\' mirrors', () => {
     const { w, run, fetched } = setup();
     const warp = run('warp', 'a');
     const other = run('weaver', 'b');
@@ -130,7 +130,7 @@ describe('watchControl', () => {
     control.up();
     control.up(true);
     assert.equal(readFileSync(join(home, 'watch.pid'), 'utf8'), '42\n');
-    assert.match(control.status(), /^watcher running, pid 42, .*ships no repo until .*auto-ship lists one$/);
+    assert.match(control.status(), /^watcher running, pid 42, .*ships the repos .*auto-ship lists, and it lists none$/);
     await control.down();
     assert.equal(control.status(), 'watcher not running');
     assert.equal(said.filter((line) => line.startsWith('watcher running')).length, 1);

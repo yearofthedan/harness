@@ -17,7 +17,7 @@ export const writeAnswer = (inbox: string, n: number, body: Record<string, unkno
 
 export const shipping = (home: string) => {
   const repos = autoShipRepos(home);
-  return repos.length > 0 ? `ships ${repos.join(', ')}` : `ships no repo until ${autoShipFile(home)} lists one`;
+  return repos.length > 0 ? `ships ${repos.join(', ')}` : `ships the repos ${autoShipFile(home)} lists, and it lists none`;
 };
 
 type Attempt = { done: Promise<number> };
@@ -63,7 +63,7 @@ export const watcher = (setup: WatchSetup) => {
     const finished = setup.ship(id, n, log).done.then(() => {
       const answer = join(dir, 'in', `${n}.json`);
       const result: { result?: string; reason?: string; commit?: string } = existsSync(answer)
-        ? JSON.parse(readFileSync(answer, 'utf8')) : { result: 'failed', reason: `ship ended without an answer; ${log}` };
+        ? JSON.parse(readFileSync(answer, 'utf8')) : { result: 'failed', reason: `ship ended without an answer; its output is in ${log}` };
       say(`${id} request ${n}: ${result.result}${result.commit ? ` ${result.commit.slice(0, 7)}` : ''}`
         + `${result.reason ? `: ${result.reason}` : ''}`);
       if (result.result === 'stuck') setup.notify(`${id} is stuck: ${result.reason ?? ''}`);

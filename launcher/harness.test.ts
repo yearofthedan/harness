@@ -648,12 +648,12 @@ describe('a request from the worker', () => {
     writeFileSync(join(root, 'elsewhere.json'), '{}');
     rmSync(join(dir, 'out', '1.json'));
     symlinkSync(join(root, 'elsewhere.json'), join(dir, 'out', '1.json'));
-    assert.throws(() => h.ship('a', { request: 1 }), /no readable 1\.json/);
+    assert.throws(() => h.ship('a', { request: 1 }), /1\.json must be a regular file/);
     assert.equal(answered(home, 1).result, 'failed');
     assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
   });
 
-  it('ships a done request, then keeps the agent files and ship log and removes the worker, token and run', () => {
+  it('retires the worker after shipping a done request, keeping its agent files and ship log', () => {
     const { h, remote, commit, work, home, runtime, clients } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     const lessons = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/lessons');
@@ -801,7 +801,7 @@ describe('attach', () => {
 });
 
 describe('refresh onto a new image', () => {
-  it('moves a worker started before the request folders onto a container that mounts them', () => {
+  it('moves a worker whose container lacks the request mounts onto one that has them', () => {
     const { h, remote, runtime, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     rmSync(join(home, 'runs/repo/a/out'), { recursive: true });

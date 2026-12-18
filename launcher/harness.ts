@@ -466,7 +466,7 @@ export const harness = (setup: Setup) => {
     const regular = (path: string) => existsSync(path) && lstatSync(path).isFile();
     const json = join(dir, 'out', `${n}.json`);
     const given = join(dir, 'out', `${n}.bundle`);
-    if (!regular(json) || lstatSync(json).size > requestLimit) throw new Error(`${id} request ${n} has no readable ${n}.json`);
+    if (!regular(json) || lstatSync(json).size > requestLimit) throw new Error(`${id} request ${n}: ${n}.json must be a regular file of at most ${requestLimit} bytes`);
     const body: unknown = JSON.parse(readFileSync(json, 'utf8'));
     const done = typeof body === 'object' && body !== null && 'done' in body && body.done === true;
     if (!regular(given)) {
