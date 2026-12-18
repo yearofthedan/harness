@@ -1,10 +1,5 @@
 import { spawnSync } from 'node:child_process';
-
-export type Run = (
-  command: string,
-  args: string[],
-  options?: { input?: Buffer | string; cwd?: string; env?: NodeJS.ProcessEnv; terminal?: boolean; quiet?: boolean },
-) => Buffer;
+import type { Run } from './ports/process.ts';
 
 export const run: Run = (command, args, options = {}) => {
   const result = spawnSync(command, args, {

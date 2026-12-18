@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Activity } from './activity.ts';
-import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './harness.ts';
+import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './app/harness.ts';
 import { shipped } from './domain/run.ts';
 import type { ShipRequest } from './requests.ts';
 

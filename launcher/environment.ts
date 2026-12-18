@@ -2,7 +2,8 @@ import { cpSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Image } from './images.ts';
 import { portOffset, type Runtime } from './runtime.ts';
-import { type Run, text } from './shell.ts';
+import type { Run } from './ports/process.ts';
+import { text } from './shell.ts';
 
 export const devcontainerCli = '@devcontainers/cli@0.93.0';
 

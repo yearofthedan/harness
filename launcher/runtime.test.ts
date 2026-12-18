@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { docker, dockerMissing, dockerProblem, dockerStopped } from './runtime.ts';
-import type { Run } from './shell.ts';
+import type { Run } from './ports/process.ts';
 
 const failing = (error: Error): Run => () => {
   throw error;

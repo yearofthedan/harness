@@ -1,6 +1,7 @@
 import type { Forward } from './domain/run.ts';
 import type { Image } from './images.ts';
-import { type Run, text } from './shell.ts';
+import type { Run } from './ports/process.ts';
+import { text } from './shell.ts';
 
 export const network = 'harness';
 export const proxy = 'harness-proxy';

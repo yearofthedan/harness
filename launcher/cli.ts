@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { workerTokensFile } from './adapters/worker-tokens.ts';
 import { hostGit } from './adapters/git.ts';
 import { runFiles } from './adapters/runs.ts';
-import { harness, type Identity, missingIdentityFix, type Plugin } from './harness.ts';
+import { harness, type Identity, missingIdentityFix, type Plugin } from './app/harness.ts';
 import { repoSource } from './domain/change.ts';
 import type { Tools } from './domain/run.ts';
 import { activities, record } from './activity.ts';

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stepPrefix } from './harness.ts';
+import { stepPrefix } from './app/harness.ts';
 import type { Image } from './images.ts';
 import { gateway as container, type Runtime, toolsVolume, versionLabel } from './runtime.ts';
 

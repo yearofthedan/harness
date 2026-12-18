@@ -4,14 +4,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { workerTokensFile } from './adapters/worker-tokens.ts';
-import { hostGit } from './adapters/git.ts';
-import { runFiles } from './adapters/runs.ts';
+import { workerTokensFile } from '../adapters/worker-tokens.ts';
+import { hostGit } from '../adapters/git.ts';
+import { runFiles } from '../adapters/runs.ts';
 import { harness, type Identity } from './harness.ts';
-import type { Command } from './environment.ts';
-import type { Forward } from './domain/run.ts';
-import type { Runtime } from './runtime.ts';
-import { run, text } from './shell.ts';
+import type { Command } from '../environment.ts';
+import type { Forward } from '../domain/run.ts';
+import type { Runtime } from '../runtime.ts';
+import { run, text } from '../shell.ts';
 
 const identity = {
   GIT_AUTHOR_NAME: 'Test',
