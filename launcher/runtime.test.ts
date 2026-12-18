@@ -38,7 +38,7 @@ describe('startGateway', () => {
       return Buffer.alloc(0);
     };
     docker(commandsOf(run)).startGateway({
-      image: 'harness-worker:abc', user: '501:20', version: 'sha256:x+omp-1-bun-2', argv: ['omp', 'auth-gateway', 'serve'],
+      name: 'harness-gateway', image: 'harness-worker:abc', user: '501:20', version: 'sha256:x+omp-1-bun-2', argv: ['omp', 'auth-gateway', 'serve'],
       env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: 'http://host.lima.internal:8765' },
       secrets: { OMP_AUTH_BROKER_TOKEN: 'secret' }, mounts: ['harness-tools:/opt/tools:ro'],
     });

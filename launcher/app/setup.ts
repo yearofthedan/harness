@@ -2,13 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Tools } from '../domain/run.ts';
-import type { CheckedEnvironment, Environment } from '../environment.ts';
 import type { Git } from '../ports/git.ts';
 import type { Run } from '../ports/process.ts';
 import type { RunStore } from '../ports/runs.ts';
 import type { WorkerTokens } from '../ports/worker-tokens.ts';
-import type { Runtime } from '../runtime.ts';
+import type { Runtime } from '../ports/runtime.ts';
 import { stepPrefix } from './wording.ts';
+import type { CheckedEnvironment, Environment } from '../ports/environment.ts';
 
 export type Plugin = 'ponytail' | 'snippets';
 

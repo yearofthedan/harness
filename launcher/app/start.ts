@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { freeName, parseChangeId, type RepoSource } from '../domain/change.ts';
 import type { Forward, RunRecord } from '../domain/run.ts';
-import { gateway } from '../runtime.ts';
+import { gatewayName } from '../domain/addresses.ts';
 import { containerOf } from './load.ts';
 import { environmentAt, type Setup, scratch, step } from './setup.ts';
 import {
@@ -18,7 +18,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
   const id = `${repo}/${change}`;
   const changeId = parseChangeId(id);
   if (runs.exists(changeId)) throw new Error(`${id} already exists`);
-  if (runtime.state(gateway) !== 'running') throw new Error('the gateway is not running; start it with harness gateway up');
+  if (runtime.state(gatewayName) !== 'running') throw new Error('the gateway is not running; start it with harness gateway up');
   const author = requireIdentity(setup);
   step(setup, `${git.hasMirror(repo) ? 'fetching' : 'cloning'} the mirror of ${repo}`);
   const mirrorPath = git.fetchMirror(repo, options.from ?? source.from);

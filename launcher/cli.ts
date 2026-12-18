@@ -22,12 +22,13 @@ import { image } from './images.ts';
 import { confirm } from './prompt.ts';
 import { gatewayControl } from './gateway.ts';
 import { dockerProblem } from './docker-probe.ts';
-import { confined, docker, gateway, network } from './runtime.ts';
-import { carried, yaml } from './settings.ts';
+import { confined, docker, network } from './runtime.ts';
+import { carried, yaml } from './domain/settings.ts';
 import { commands } from './shell.ts';
 import { autoShipRepos, setAutoShip, shipping } from './auto-ship.ts';
 import { heartbeatSeconds, watcher } from './watch.ts';
 import { watchControl } from './watcher-control.ts';
+import { gatewayName } from './domain/addresses.ts';
 
 const { run, read } = commands;
 
@@ -224,7 +225,7 @@ const probes: Probes = {
     }
   },
   broker: () => control.broker(),
-  gateway: () => docker(commands).state(gateway),
+  gateway: () => docker(commands).state(gatewayName),
   clients: () => {
     const path = join(home, 'gateway', 'clients.json');
     try {

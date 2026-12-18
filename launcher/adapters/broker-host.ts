@@ -1,8 +1,9 @@
 import { userInfo } from 'node:os';
 import { connect } from 'node:net';
-import { brokerPort, type Host } from '../gateway.ts';
+import type { BrokerHost } from '../ports/broker.ts';
 import type { Commands, Read } from '../ports/process.ts';
 import { commandLineHas, spawnDetached, terminate } from './processes.ts';
+import { brokerPort } from '../domain/addresses.ts';
 
 const stopLimitSeconds = 130;
 
@@ -32,7 +33,7 @@ const brokerHealthy = async (): Promise<boolean> => {
   }
 };
 
-export const brokerHost = ({ run, read }: Commands): Host => ({
+export const brokerHost = ({ run, read }: Commands): BrokerHost => ({
   spawnBroker: (log) => {
     run('omp', ['--version'], { quiet: true });
     return spawnDetached('omp', ['auth-broker', 'serve'], log, 'omp auth-broker serve');

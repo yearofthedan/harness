@@ -3,8 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { gatewayControl, type Host } from './gateway.ts';
-import type { GatewaySpec, Runtime } from './runtime.ts';
+import { gatewayControl } from './gateway.ts';
+import type { GatewaySpec, Runtime } from './ports/runtime.ts';
+import type { BrokerHost } from './ports/broker.ts';
 
 const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAnswers?: boolean; proxy?: 'kept' | 'replaced' } = {}) => {
   const home = mkdtempSync(join(tmpdir(), 'harness-gateway-'));
@@ -19,7 +20,7 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
   const images = new Set(['harness-proxy:p1']);
   const versions = { omp: '19.6.1', bun: '1.4.5' };
   let nextPid = 500;
-  const host: Host = {
+  const host: BrokerHost = {
     spawnBroker: () => {
       nextPid += 1;
       brokers.add(nextPid);

@@ -1,12 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { WatchHost } from './ports/watcher.ts';
 import { shipping } from './auto-ship.ts';
-
-export type WatchHost = {
-  spawnWatcher(log: string): number;
-  isWatcher(pid: number): boolean;
-  stop(pid: number): Promise<void>;
-};
 
 const recordedPid = (pidFile: string): number | undefined =>
   existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) || undefined : undefined;

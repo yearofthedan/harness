@@ -1,14 +1,12 @@
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Image } from './images.ts';
-import { portOffset, type Runtime } from './runtime.ts';
+import type { Image } from './ports/images.ts';
+import type { Runtime } from './ports/runtime.ts';
 import type { Commands } from './ports/process.ts';
+import type { CheckedEnvironment, Command, Environment } from './ports/environment.ts';
+import { portOffset } from './domain/addresses.ts';
 
 export const devcontainerCli = '@devcontainers/cli@0.93.0';
-
-export type Command = string | string[];
-
-export type Environment = { image: string; forwardPorts: number[]; postCreate: Command[] };
 
 const highestPort = 65535 - portOffset;
 
@@ -38,8 +36,6 @@ export type DevcontainerRead = {
   featuresConfiguration?: { featureSets?: { features?: Configuration[] }[] };
   mergedConfiguration: Configuration;
 };
-
-export type CheckedEnvironment = Omit<Environment, 'image'> & { user?: string };
 
 const refusal = (field: string) => environmentVariableFields.has(field)
   ? `${field}: a worker's environment variables come from the harness alone, which never gives a worker a token`

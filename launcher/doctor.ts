@@ -1,6 +1,7 @@
-import { type BrokerState, brokerPort, gatewayPort } from './gateway.ts';
+import type { BrokerState } from './ports/broker.ts';
 import { devcontainerCli } from './environment.ts';
 import { oomKilledNote } from './app/harness.ts';
+import { brokerPort, gatewayPort } from './domain/addresses.ts';
 
 type Line = { ok: boolean; text: string };
 

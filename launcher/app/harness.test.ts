@@ -8,9 +8,9 @@ import { workerTokensFile } from '../adapters/worker-tokens.ts';
 import { hostGit } from '../adapters/git.ts';
 import { runFiles } from '../adapters/runs.ts';
 import { harness, type Identity } from './harness.ts';
-import type { Command } from '../environment.ts';
+import type { Command } from '../ports/environment.ts';
 import type { Forward } from '../domain/run.ts';
-import type { Runtime } from '../runtime.ts';
+import type { Runtime } from '../ports/runtime.ts';
 import { commands } from '../shell.ts';
 
 const { run, read } = commands;

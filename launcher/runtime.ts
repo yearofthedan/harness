@@ -1,51 +1,19 @@
+import { portOffset } from './domain/addresses.ts';
 import type { Forward } from './domain/run.ts';
-import type { Image } from './images.ts';
+import type { Image } from './ports/images.ts';
 import type { Commands, RunOptions } from './ports/process.ts';
+import type { Container, GatewaySpec, Runtime } from './ports/runtime.ts';
 
 export const network = 'harness';
 export const proxy = 'harness-proxy';
-export const gateway = 'harness-gateway';
 export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
 export const corepackCache = 'harness-corepack:/corepack';
 export const pnpmCache = 'harness-pnpm-cache:/pnpm-cache';
 export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 const relayLabel = 'harness.relay';
-export const portOffset = 10000;
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
-
-type Container = { change: string; state: string; age?: string; oomKilled: boolean };
-
-export type GatewaySpec = {
-  image: string; argv: string[]; env: Record<string, string>; secrets: Record<string, string>; mounts: string[]; user: string;
-  version: string;
-};
 export const versionLabel = 'harness.version';
-
-export type Runtime = {
-  ensureImage(image: Image, context: string, args?: Record<string, string>): boolean;
-  hasImage(ref: string): boolean;
-  startRelays(change: string, worker: string, ports: Forward[], image: string): Forward[];
-  removeRelays(change: string): void;
-  ensureProxy(image: string): 'kept' | 'started' | 'replaced';
-  label(container: string, key: string): string | undefined;
-  startGateway(spec: GatewaySpec): void;
-  state(container: string): string | undefined;
-  installTools(image: string, argv: string[]): void;
-  startWorker(container: string, change: string, image: string, mounts: string[]): void;
-  startRunner(container: string, image: string, mounts: string[]): void;
-  start(container: string): void;
-  exec(container: string, argv: string[], input?: Buffer | string): Buffer;
-  output(container: string, argv: string[]): string;
-  stream(container: string, argv: string[]): void;
-  passes(container: string, argv: string[]): boolean;
-  attach(container: string): void;
-  remove(container: string, options?: { keepVolume?: boolean }): void;
-  list(): Container[];
-  imageId(image: string): string;
-  uid(image: string, user: string): string | undefined;
-};
-
 const tryDocker = (commands: Commands, args: string[], options: RunOptions = { quiet: true }): boolean => {
   try {
     commands.run('docker', args, options);
@@ -98,8 +66,8 @@ const ensureProxy = (commands: Commands, image: string): 'kept' | 'started' | 'r
   return found ? 'replaced' : 'started';
 };
 
-const gatewayRunArgs = ({ image, argv, env, secrets, mounts, user, version }: GatewaySpec): string[] => [
-  'run', '-d', '--name', gateway, '--restart', 'unless-stopped', '--user', user, ...confined,
+const gatewayRunArgs = ({ name, image, argv, env, secrets, mounts, user, version }: GatewaySpec): string[] => [
+  'run', '-d', '--name', name, '--restart', 'unless-stopped', '--user', user, ...confined,
   '--label', `${versionLabel}=${version}`,
   ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
   ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv,
@@ -140,7 +108,7 @@ export const docker = (commands: Commands): Runtime => ({
   },
   startGateway(spec) {
     commands.run('docker', gatewayRunArgs(spec), { env: { ...process.env, ...spec.secrets } });
-    commands.run('docker', ['network', 'connect', network, gateway]);
+    commands.run('docker', ['network', 'connect', network, spec.name]);
   },
   state(container) {
     return tryDockerOutput(commands, ['container', 'inspect', '--format', '{{.State.Status}}', container]);

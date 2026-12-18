@@ -1,27 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { BrokerState, BrokerHost } from './ports/broker.ts';
+import { brokerPort, gatewayName, gatewayPort } from './domain/addresses.ts';
 import { stepPrefix } from './app/harness.ts';
-import type { Image } from './images.ts';
-import { gateway as container, type GatewaySpec, type Runtime, toolsVolume, versionLabel } from './runtime.ts';
-
-export const brokerPort = 8765;
-export const gatewayPort = 4000;
-
-export type Host = {
-  spawnBroker(log: string): number;
-  isBroker(pid: number): boolean;
-  stopBroker(pid: number): Promise<void>;
-  listening(port: number): Promise<boolean>;
-  holder(port: number): number | undefined;
-  brokerHealthy(): Promise<boolean>;
-  brokerToken(): string;
-  user: string;
-};
+import type { Image } from './ports/images.ts';
+import { toolsVolume, versionLabel } from './runtime.ts';
+import type { GatewaySpec, Runtime } from './ports/runtime.ts';
 
 type GatewaySetup = {
   home: string;
   runtime: Runtime;
-  host: Host;
+  host: BrokerHost;
   versions: () => { omp: string; bun: string };
   hostName: string;
   worker: { ref: string; ensure(): boolean };
@@ -30,8 +19,6 @@ type GatewaySetup = {
   say: (line: string) => void;
   wait?: (ms: number) => Promise<void>;
 };
-
-export type BrokerState = { state: 'harness'; pid: number } | { state: 'other'; pid?: number } | { state: 'none' };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -54,7 +41,7 @@ const pollUntil = async (wait: (ms: number) => Promise<void>, check: () => Promi
   return false;
 };
 
-const brokerState = async (host: Host, pidFile: string): Promise<BrokerState> => {
+const brokerState = async (host: BrokerHost, pidFile: string): Promise<BrokerState> => {
   const recorded = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : undefined;
   if (recorded && host.isBroker(recorded)) return { state: 'harness', pid: recorded };
   if (await host.listening(brokerPort)) return { state: 'other', pid: host.holder(brokerPort) };
@@ -63,7 +50,7 @@ const brokerState = async (host: Host, pidFile: string): Promise<BrokerState> =>
 
 const gatewayHealthy = (runtime: Runtime): boolean => {
   try {
-    runtime.exec(container, [...withoutProxy, 'node', '-e', gatewayHealthz]);
+    runtime.exec(gatewayName, [...withoutProxy, 'node', '-e', gatewayHealthz]);
     return true;
   } catch {
     return false;
@@ -83,13 +70,14 @@ type GatewayChange = { action: 'keep' } | { action: 'start' } | { action: 'repla
 
 const gatewayChange = ({ state, current, startMissing }: { state?: string; current: boolean; startMissing: boolean }): GatewayChange => {
   if (state === undefined) return startMissing ? { action: 'start' } : { action: 'keep' };
-  if (state !== 'running') return { action: 'replace', reason: `replacing ${container}, which was ${state}` };
-  return current ? { action: 'keep' } : { action: 'replace', reason: `replacing ${container}: it ran an older image or omp` };
+  if (state !== 'running') return { action: 'replace', reason: `replacing ${gatewayName}, which was ${state}` };
+  return current ? { action: 'keep' } : { action: 'replace', reason: `replacing ${gatewayName}: it ran an older image or omp` };
 };
 
 const gatewaySpec = (
   { worker, host, hostName, home }: GatewaySetup, { version, omp, bun }: { version: string; omp: string; bun: string },
 ): GatewaySpec => ({
+  name: gatewayName,
   image: worker.ref,
   user: host.user,
   version,
@@ -149,29 +137,29 @@ const gatewayContainer = (setup: GatewaySetup, until: Poll) => {
     const { omp, bun } = setup.versions();
     const version = `${runtime.imageId(setup.worker.ref)}+omp-${omp}-bun-${bun}`;
     const change = gatewayChange({
-      state: runtime.state(container), current: runtime.label(container, versionLabel) === version, startMissing,
+      state: runtime.state(gatewayName), current: runtime.label(gatewayName, versionLabel) === version, startMissing,
     });
     if (change.action === 'keep') return false;
     if (change.action === 'replace') say(change.reason);
-    runtime.remove(container);
+    runtime.remove(gatewayName);
     runtime.installTools(setup.worker.ref, ['harness-tools', bun, omp]);
     runtime.startGateway(gatewaySpec(setup, { version, omp, bun }));
     if (!await until(healthy, gatewayTries)) {
-      throw new Error(`the gateway did not answer within ${gatewayTries * pollMs / 1000} seconds; docker logs ${container} shows why`);
+      throw new Error(`the gateway did not answer within ${gatewayTries * pollMs / 1000} seconds; docker logs ${gatewayName} shows why`);
     }
-    say(`gateway running as ${container} on the harness network, omp ${omp}`);
+    say(`gateway running as ${gatewayName} on the harness network, omp ${omp}`);
     return true;
   };
 
   const remove = () => {
-    if (runtime.state(container) === undefined) return say('gateway was not running');
-    runtime.remove(container);
-    say(`gateway ${container} removed`);
+    if (runtime.state(gatewayName) === undefined) return say('gateway was not running');
+    runtime.remove(gatewayName);
+    say(`gateway ${gatewayName} removed`);
   };
 
   const statusLine = () => {
-    const state = runtime.state(container);
-    return state ? `gateway ${container} ${state}` : 'gateway not running';
+    const state = runtime.state(gatewayName);
+    return state ? `gateway ${gatewayName} ${state}` : 'gateway not running';
   };
 
   return { healthy, catchUp, remove, statusLine };
@@ -190,7 +178,7 @@ export const gatewayControl = (setup: GatewaySetup) => {
 
     async up() {
       await broker.start();
-      if (!await gateway.catchUp(true)) setup.say(`gateway already running as ${container}`);
+      if (!await gateway.catchUp(true)) setup.say(`gateway already running as ${gatewayName}`);
     },
 
     async catchUp() {
