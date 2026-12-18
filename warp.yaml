@@ -46,15 +46,30 @@ root:
           files: activity.ts
           dependencies: ['node:fs', 'node:path']
           exposes: all
+        requests:
+          description: "The ship requests a worker writes, and the host's answer to each"
+          files: requests.ts
+          dependencies: ['node:fs', 'node:path']
+          exposes: all
+        autoShip:
+          description: 'The repos whose workers ship without a person running harness ship'
+          files: auto-ship.ts
+          dependencies: ['node:fs', 'node:path']
+          exposes: all
         workers:
           description: "A worker's life: start, attach, refresh, ship and discard, with its run record and ship log"
           files: harness.ts
-          dependencies: [clients, environment, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
+          dependencies: [clients, environment, requests, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
           exposes: all
         gateway:
           description: 'Starting, stopping and checking the host broker and the gateway container'
           files: gateway.ts
           dependencies: [images, runtime, workers, 'node:fs', 'node:path']
+          exposes: all
+        watch:
+          description: "The host process that ships auto-ship repos' requests as they arrive, and starting and stopping it"
+          files: watch.ts
+          dependencies: [autoShip, requests, 'node:fs', 'node:path']
           exposes: all
         doctor:
           description: 'Checking the host has what the harness needs, from probes the CLI passes in'
@@ -64,12 +79,12 @@ root:
         dashboard:
           description: 'The local web page of workers and recent commands; its buttons run harness commands'
           files: dashboard.ts
-          dependencies: [activity, workers, 'node:crypto']
+          dependencies: [activity, requests, workers, 'node:crypto']
           exposes: all
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
-          dependencies: [activity, dashboard, doctor, environment, gateway, images, prompt, runtime, settings, shell, workers,
+          dependencies: [activity, autoShip, dashboard, doctor, environment, gateway, images, prompt, runtime, settings, shell, watch, workers,
             'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:net', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
       test:
