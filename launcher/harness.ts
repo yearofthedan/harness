@@ -1,11 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { admit, revoke } from './clients.ts';
 import type { CheckedEnvironment, Command, Environment } from './environment.ts';
 import { corepackCache, type Forward, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
+import { writeAnswer } from './watch.ts';
 
 export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
 export type Plugin = 'ponytail' | 'snippets';
@@ -260,8 +263,9 @@ export const harness = (setup: Setup) => {
   const summary = (tools: Tools) =>
     `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, snippets ${tools.snippets.slice(0, 7)}`;
 
-  const workerMounts = (repo: string) =>
-    [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache, `${mirror(repo)}:/mirror:ro`];
+  const workerMounts = (repo: string, change: string) => [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache,
+    `${mirror(repo)}:/mirror:ro`, `${join(runDir(repo, change), 'out')}:/harness/out`,
+    `${join(runDir(repo, change), 'in')}:/harness/in:ro`];
 
   const workers = (): Worker[] => {
     const containers = new Map(runtime.list().map((container) => [container.change, container]));
@@ -381,26 +385,26 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const attempt = (given: string, options: { branch?: string } = {}): boolean => {
-    checkBranch(options.branch);
-    const { record, save, dir, mirror } = load(given);
-    const id = `${record.repo}/${record.change}`;
-    const head = exportHead(id);
+  type Outcome = { result: 'shipped'; commit: string; main: string } | { result: 'nothing'; main: string }
+    | { result: 'failed'; reason: string } | { result: 'stuck'; reason: string };
+
+  const attempt = (id: string, head: string, options: { branch?: string }): Outcome => {
+    const { record, save, dir, mirror } = load(id);
     const target = options.branch ?? 'main';
     const candidate = join(dir, 'candidate.bundle');
     let failures = record.failures ?? 0;
     const log = (ship: Omit<Ship, 'at' | 'head' | 'target'>) =>
       appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), head, target, ...ship })}\n`);
-    const failed = (reason: string, stuck: boolean): false => {
+    const failed = (reason: string, stuck: boolean): Outcome => {
       failures += 1;
       if (stuck || failures >= 2) {
         save({ ...record, state: 'stuck', stuck: reason, failures });
         say(`${id} is stuck: ${reason}`);
-      } else {
-        save({ ...record, failures });
-        say(`${id} not shipped: ${reason}`);
+        return { result: 'stuck', reason };
       }
-      return false;
+      save({ ...record, failures });
+      say(`${id} not shipped: ${reason}`);
+      return { result: 'failed', reason };
     };
     for (;;) {
       step(`fetching the mirror of ${record.repo}`);
@@ -416,7 +420,7 @@ export const harness = (setup: Setup) => {
         const { commit } = rebase;
         if (commit === main) {
           say(`${id}'s commits are already on main ${main.slice(0, 7)}; nothing to push`);
-          return true;
+          return { result: 'nothing', main };
         }
         git(['-C', checkout, 'bundle', 'create', '--quiet', candidate, 'main..candidate']);
         const whereRebased = `the change rebased onto main is in ${candidate}`;
@@ -448,11 +452,75 @@ export const harness = (setup: Setup) => {
         const { stuck: _cleared, ...rest } = record;
         save({ ...rest, state: 'running', failures: 0 });
         say(`${id} shipped ${commit.slice(0, 7)} to ${target}`);
-        return true;
+        return { result: 'shipped', commit, main };
       } finally {
         rmSync(checkout, { recursive: true, force: true });
       }
     }
+  };
+
+  const requestLimit = 4096;
+
+  const request = (id: string, n: number): { head: string; done: boolean } => {
+    const { dir, mirror } = load(id);
+    const regular = (path: string) => existsSync(path) && lstatSync(path).isFile();
+    const json = join(dir, 'out', `${n}.json`);
+    const given = join(dir, 'out', `${n}.bundle`);
+    if (!regular(json) || lstatSync(json).size > requestLimit) throw new Error(`${id} request ${n} has no readable ${n}.json`);
+    const body: unknown = JSON.parse(readFileSync(json, 'utf8'));
+    const done = typeof body === 'object' && body !== null && 'done' in body && body.done === true;
+    if (!regular(given)) {
+      if (done) return { head: '', done };
+      throw new Error(`${id} request ${n} has no ${n}.bundle`);
+    }
+    const bundle = join(dir, 'head.bundle');
+    copyFileSync(given, bundle);
+    git(['-C', mirror, 'bundle', 'verify', '--quiet', bundle]);
+    const head = git(['bundle', 'list-heads', bundle, 'HEAD']).split(' ')[0] ?? '';
+    if (!/^[0-9a-f]{40}$/.test(head)) throw new Error(`${id} request ${n}'s bundle has no HEAD`);
+    return { head, done };
+  };
+
+  const answer = (id: string, n: number, body: Record<string, unknown>) => writeAnswer(join(load(id).dir, 'in'), n, body);
+
+  const retire = (id: string) => {
+    const { record, dir, container } = load(id);
+    const history = join(home, 'history', record.repo, record.change);
+    mkdirSync(history, { recursive: true });
+    step(`keeping the agent's lessons, sessions and ship log in ${history}`);
+    const agent = runtime.exec(container, ['sh', '-c', workerAgentFiles]);
+    if (agent.length > 0) writeFileSync(join(history, 'agent.tar'), agent);
+    if (existsSync(join(dir, 'log.jsonl'))) copyFileSync(join(dir, 'log.jsonl'), join(history, 'log.jsonl'));
+    revoke(clients, container);
+    runtime.removeRelays(id);
+    runtime.remove(container);
+    rmSync(dir, { recursive: true, force: true });
+    say(`${id} is done: its worker, token and run are removed`);
+  };
+
+  const ship = (given: string, options: { branch?: string; request?: number } = {}): boolean => {
+    checkBranch(options.branch);
+    const { record } = load(given);
+    const id = `${record.repo}/${record.change}`;
+    const n = options.request;
+    const shippedOrNothing = (outcome: Outcome) => outcome.result === 'shipped' || outcome.result === 'nothing';
+    if (n === undefined) return shippedOrNothing(attempt(id, exportHead(id), options));
+    let asked: { head: string; done: boolean };
+    try {
+      asked = request(id, n);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      answer(id, n, { result: 'failed', reason });
+      throw error;
+    }
+    const outcome: Outcome = asked.head === '' ? { result: 'nothing', main: '' } : attempt(id, asked.head, options);
+    if (asked.done && shippedOrNothing(outcome)) {
+      answer(id, n, { ...outcome, result: 'done' });
+      retire(id);
+      return true;
+    }
+    answer(id, n, outcome);
+    return shippedOrNothing(outcome);
   };
 
   return {
@@ -484,7 +552,9 @@ export const harness = (setup: Setup) => {
         admitted = true;
         runtime.ensureProxy(setup.proxyImage);
         step(`starting worker ${container} at ${base.slice(0, 7)}`);
-        runtime.startWorker(container, id, environment.image, workerMounts(repo));
+        mkdirSync(join(dir, 'out'), { recursive: true });
+        mkdirSync(join(dir, 'in'), { recursive: true });
+        runtime.startWorker(container, id, environment.image, workerMounts(repo, change));
         runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
         commitAs(container, author);
         runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], workerModels(token));
@@ -495,11 +565,11 @@ export const harness = (setup: Setup) => {
         if (admitted) revoke(clients, container);
         runtime.removeRelays(id);
         runtime.remove(container);
+        rmSync(dir, { recursive: true, force: true });
         throw error;
       } finally {
         rmSync(checkout, { recursive: true, force: true });
       }
-      mkdirSync(dir, { recursive: true });
       const record: RunRecord = {
         repo, change, base, image: runtime.imageId(environment.image), layer: setup.layer, ports, session, tools,
         toolHistory: [tools], state: 'running',
@@ -511,7 +581,7 @@ export const harness = (setup: Setup) => {
     },
 
     refresh(id: string) {
-      const { record, save, container } = load(id);
+      const { record, save, container, dir } = load(id);
       const author = requireIdentity();
       startIfStopped(`${record.repo}/${record.change}`, container);
       commitAs(container, author);
@@ -519,12 +589,15 @@ export const harness = (setup: Setup) => {
       const mirrorPath = fetchMirror(record.repo);
       const environment = environmentAt(mirrorPath, 'main', record.repo);
       const image = runtime.imageId(environment.image);
-      if (image !== record.image) {
+      const outbox = existsSync(join(dir, 'out'));
+      if (image !== record.image || !outbox) {
         const omp = runtime.exec(container, ['sh', '-c', 'tar -c -C "$HOME" .omp']);
+        mkdirSync(join(dir, 'out'), { recursive: true });
+        mkdirSync(join(dir, 'in'), { recursive: true });
         runtime.remove(container, { keepVolume: true });
-        runtime.startWorker(container, `${record.repo}/${record.change}`, environment.image, workerMounts(record.repo));
+        runtime.startWorker(container, `${record.repo}/${record.change}`, environment.image, workerMounts(record.repo, record.change));
         runtime.exec(container, ['sh', '-c', 'tar -x -C "$HOME"'], omp);
-        say(`${id} moved to the current worker image; its checkout and omp sessions came along`);
+        say(`${id} moved to a new container on the current worker image; its checkout and omp sessions came along`);
       }
       postCreate(container, environment);
       const ports = forward(`${record.repo}/${record.change}`, container, environment.forwardPorts, record.ports);
@@ -593,6 +666,8 @@ export const harness = (setup: Setup) => {
       say(`${id} discarded`);
     },
 
-    ship: attempt,
+    ship,
+
+    retire,
   };
 };

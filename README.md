@@ -15,6 +15,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
 | `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
 | `harness` | Host | Mirrors, run records, ship logs; pushes with your own git login |
+| `harness watch` | Host, in the background | Ships the requests workers of the repos in `~/.harness/auto-ship` make, with your git login |
 
 Each worker image is the repo's own environment with the harness layer on top. The environment comes from the repo's
 `.devcontainer/devcontainer.json` (see [A repo's environment](#a-repos-environment)) or, for a repo without one, from
@@ -176,6 +177,42 @@ refuses the push to `main`, and the reason then names `--branch`.
 `discard` throws a change away. It asks first when the worker has uncommitted changes or unshipped commits;
 `--yes` skips the question. It removes the worker's token from `clients.json`, which the gateway rereads every 10
 seconds.
+
+## Shipping from the worker
+
+A worker asks the host to ship by writing to its run's request folders, which are mounted into it, so it needs no way
+out to the host:
+
+```text
+~/.harness/runs/warp/hopeful-otter/
+├── out/            /harness/out in the worker, read-write: its requests
+│   ├── 3.json      {"done": false}
+│   └── 3.bundle    the commits the worker's origin/main lacks
+└── in/             /harness/in in the worker, read-only: the host's answers
+    ├── watching    rewritten every 10 seconds while the watcher ships this repo
+    ├── 3.json      {"result": "shipped", "commit": "e81f03a…", "main": "4b7a1d2…"}
+    └── 3.log       what ship printed: the rebase, postCreateCommand and ./do check
+```
+
+`harness watch` ships them for the repos listed in `~/.harness/auto-ship`, one repo name a line, with `#` starting a
+comment. It is the list of repos whose check you trust to put a change on `main` without you looking; a repo that isn't
+listed ships only when you run `harness ship`. `harness gateway up` starts the watcher in the background, `start`
+starts it when it isn't running, `gateway status` reports it and `gateway down` stops it once an attempt in progress
+has ended. It records its pid in `~/.harness/watch.pid` and logs to `~/.harness/watch.log`.
+
+Every 10 seconds the watcher rewrites `in/watching` for each worker of a listed repo, and picks up requests that have no
+answer yet. It runs one `harness ship <change> --request <n>` at a time per repo, for the request that came first, and
+writes what it prints to `in/<n>.log`. When a worker has sent several, the newest carries the others' commits, and they
+are answered `carried`. Every minute it fetches each listed repo's mirror, so a worker's `origin` stays close to `main`.
+When an attempt leaves a worker `stuck`, it posts a macOS notification.
+
+`ship --request <n>` reads only regular files from `out/`, checks the bundle against the mirror, and answers `shipped`,
+`failed` or `stuck` in `in/<n>.json`. A request with `"done": true` ends the worker once its commits are on `main`, and
+its bundle may be left out when there is nothing more to ship. It answers `done`, keeps the worker's lessons, sessions
+and `implement` notes as `agent.tar` and its `log.jsonl` in `~/.harness/history/<repo>/<change>/`, then removes the
+worker, its token and its run.
+
+`refresh` moves a worker started before the request folders existed onto a container that mounts them.
 
 ## Dashboard
 

@@ -17,6 +17,7 @@ import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
 import { carried, yaml } from './settings.ts';
 import { run, text } from './shell.ts';
+import { heartbeatSeconds, shipping, watchControl, watcher } from './watch.ts';
 
 const usage = `usage: harness <command> [arguments] [options]
 
@@ -25,11 +26,13 @@ const usage = `usage: harness <command> [arguments] [options]
   attach <repo>/<change>                      starts a stopped worker and its omp session first
   refresh <repo>/<change>
   list
-  gateway up|down|status
+  gateway up|down|status                      also starts, stops and reports the watcher
   upgrade                                     pull snippets, then bring images, proxy and gateway up to date
   doctor
   ship <repo>/<change> [--branch <name>]      rebase the worker's commits onto main, check them, and push them to main or
                                               the branch; the worker keeps running
+  watch                                       ship workers' requests for the repos in ~/.harness/auto-ship, in the
+                                              foreground; gateway up runs it in the background
   discard <repo>/<change> [--yes]             drop a change: its worker, token and record; asks first if work would be lost
   dashboard [--port <port>]                   a page on 127.0.0.1 showing each change, with its actions
 
@@ -47,6 +50,7 @@ const parsed = (() => {
         branch: { type: 'string' },
         name: { type: 'string' },
         port: { type: 'string' },
+        request: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -224,6 +228,36 @@ const control = gatewayControl({
   say,
 });
 
+const watches = watchControl(home, {
+  spawnWatcher: (log) => {
+    const out = openSync(log, 'a');
+    const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), 'watch'], { detached: true, stdio: ['ignore', out, out] });
+    closeSync(out);
+    child.unref();
+    if (child.pid === undefined) throw new Error('harness watch did not start');
+    return child.pid;
+  },
+  isWatcher: (pid) => {
+    try {
+      return text(run('ps', ['-p', String(pid), '-o', 'command='], { quiet: true })).includes('cli.ts watch');
+    } catch {
+      return false;
+    }
+  },
+  stop: async (pid) => {
+    process.kill(pid, 'SIGTERM');
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    while (alive()) await new Promise((resolve) => setTimeout(resolve, 1000));
+  },
+}, say);
+
 const probeScript = `
 const reach = async (url) => {
   try { return (await fetch(url, { signal: AbortSignal.timeout(5000) })).status; }
@@ -301,6 +335,7 @@ try {
       break;
     case 'start':
       await control.catchUp();
+      watches.up(true);
       {
         const started = h.start(repoSource(id || undefined, () => text(run('git', ['remote', 'get-url', 'origin'], { quiet: true }))),
           { from: values.from, base: values.base, name: values.name });
@@ -325,9 +360,13 @@ try {
       h.discard(id, { yes: values.yes });
       break;
     case 'gateway':
-      if (id === 'up') await control.up();
-      else if (id === 'down') await control.down();
-      else if (id === 'status') for (const line of await control.status()) console.log(line);
+      if (id === 'up') {
+        await control.up();
+        watches.up();
+      } else if (id === 'down') {
+        await watches.down();
+        await control.down();
+      } else if (id === 'status') for (const line of [...await control.status(), watches.status()]) console.log(line);
       else {
         console.error(usage);
         process.exitCode = 2;
@@ -339,9 +378,45 @@ try {
       if (lines.some((line) => !line.ok)) process.exitCode = 1;
       break;
     }
-    case 'ship':
-      if (!h.ship(id, { branch: values.branch })) process.exitCode = 1;
+    case 'ship': {
+      const request = values.request === undefined ? undefined : Number(values.request);
+      if (request !== undefined && !Number.isInteger(request)) throw new Error(`--request ${values.request} is not a request number`);
+      if (!h.ship(id, { branch: values.branch, request })) process.exitCode = 1;
       break;
+    }
+    case 'watch': {
+      const watching = watcher({
+        home,
+        ship: (change, n, log) => {
+          const out = openSync(log, 'a');
+          const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), 'ship', change, '--request', String(n)],
+            { stdio: ['ignore', out, out] });
+          closeSync(out);
+          return { done: new Promise((resolve) => child.on('exit', (code) => resolve(code ?? 1)).on('error', () => resolve(1))) };
+        },
+        fetch: (repo) => run('git', ['-C', join(home, 'mirrors', `${repo}.git`), 'fetch', '--quiet', '--prune', 'origin']),
+        notify: (message) => {
+          if (process.platform === 'darwin') {
+            run('osascript', ['-e', `display notification ${JSON.stringify(message)} with title "harness"`], { quiet: true });
+          }
+        },
+        say,
+      });
+      say(`watcher running in the foreground; it ${shipping(home)}`);
+      const pass = () => {
+        try {
+          watching.pass();
+        } catch (error) {
+          say(`watch pass failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      };
+      const timer = setInterval(pass, heartbeatSeconds * 1000);
+      pass();
+      await new Promise((resolve) => process.once('SIGTERM', resolve).once('SIGINT', resolve));
+      clearInterval(timer);
+      await watching.stop();
+      break;
+    }
     case 'dashboard': {
       await control.catchUp();
       const port = Number(values.port ?? 7777);

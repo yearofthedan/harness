@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -268,6 +268,14 @@ describe('start', () => {
     const { h, remote, runtime, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${join(home, 'mirrors', 'repo.git')}:/mirror:ro`));
+  });
+
+  it('mounts its run\'s out folder writable and its in folder read-only', () => {
+    const { h, remote, runtime, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const mounts = runtime.mounts.get('harness-repo-a') ?? [];
+    assert.ok(mounts.includes(`${join(home, 'runs/repo/a/out')}:/harness/out`));
+    assert.ok(mounts.includes(`${join(home, 'runs/repo/a/in')}:/harness/in:ro`));
   });
 
   it('writes the worker its own gateway token, kept only as a digest on the host', () => {
@@ -598,6 +606,90 @@ describe('ship', () => {
   });
 });
 
+const send = (work: string, dir: string, n: number, done = false, bundle = true) => {
+  mkdirSync(join(dir, 'out'), { recursive: true });
+  if (bundle) git(work, 'bundle', 'create', '--quiet', join(dir, 'out', `${n}.bundle`), 'HEAD', '^origin/main');
+  writeFileSync(join(dir, 'out', `${n}.json`), JSON.stringify({ done }));
+};
+
+const answered = (home: string, n: number, change = 'a') =>
+  JSON.parse(readFileSync(join(home, 'runs/repo', change, 'in', `${n}.json`), 'utf8'));
+
+describe('a request from the worker', () => {
+  it('ships the bundle the worker sent and answers in in/', () => {
+    const { h, remote, commit, work, home, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    send(work('a'), join(home, 'runs/repo/a'), 1);
+    assert.equal(h.ship('a', { request: 1 }), true);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
+    const answer = answered(home, 1);
+    assert.equal(answer.result, 'shipped');
+    assert.equal(answer.commit, git(remote, 'rev-parse', 'main'));
+    assert.ok(runtime.containers.has('harness-repo-a'));
+  });
+
+  it('answers a failed check with its reason', () => {
+    const { h, remote, commit, work, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'broken\n');
+    send(work('a'), join(home, 'runs/repo/a'), 1);
+    assert.equal(h.ship('a', { request: 1 }), false);
+    assert.equal(answered(home, 1).result, 'failed');
+    assert.match(answered(home, 1).reason, /^the check failed on /);
+  });
+
+  it('refuses a request file that is a link, and answers why', () => {
+    const { h, remote, commit, work, home, root } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    const dir = join(home, 'runs/repo/a');
+    send(work('a'), dir, 1);
+    writeFileSync(join(root, 'elsewhere.json'), '{}');
+    rmSync(join(dir, 'out', '1.json'));
+    symlinkSync(join(root, 'elsewhere.json'), join(dir, 'out', '1.json'));
+    assert.throws(() => h.ship('a', { request: 1 }), /no readable 1\.json/);
+    assert.equal(answered(home, 1).result, 'failed');
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
+  });
+
+  it('ships a done request, then keeps the agent files and ship log and removes the worker, token and run', () => {
+    const { h, remote, commit, work, home, runtime, clients } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const lessons = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/lessons');
+    mkdirSync(lessons, { recursive: true });
+    writeFileSync(join(lessons, 'inbox.md'), '## 2026-12-18\n');
+    commit('a', 'two\n');
+    send(work('a'), join(home, 'runs/repo/a'), 1, true);
+    assert.equal(h.ship('a', { request: 1 }), true);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
+    assert.equal(runtime.containers.size, 0);
+    assert.deepEqual(admitted(clients), []);
+    assert.equal(existsSync(join(home, 'runs/repo/a')), false);
+    const history = join(home, 'history/repo/a');
+    assert.match(readFileSync(join(history, 'log.jsonl'), 'utf8'), /"result":"shipped"/);
+    assert.match(text(run('tar', ['-t', '-f', join(history, 'agent.tar')])), /lessons\/inbox\.md/);
+  });
+
+  it('ends a worker on a done request with nothing left to ship', () => {
+    const { h, remote, home, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    send('', join(home, 'runs/repo/a'), 1, true, false);
+    assert.equal(h.ship('a', { request: 1 }), true);
+    assert.equal(runtime.containers.size, 0);
+  });
+
+  it('keeps the worker when a done request fails its check', () => {
+    const { h, remote, commit, work, home, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'broken\n');
+    send(work('a'), join(home, 'runs/repo/a'), 1, true);
+    assert.equal(h.ship('a', { request: 1 }), false);
+    assert.ok(runtime.containers.has('harness-repo-a'));
+    assert.equal(answered(home, 1).result, 'failed');
+  });
+});
+
 describe('workers', () => {
   it('reports each change with its tools and lists the omp sessions in its worker', () => {
     const { h, remote, runtime } = machine();
@@ -709,6 +801,16 @@ describe('attach', () => {
 });
 
 describe('refresh onto a new image', () => {
+  it('moves a worker started before the request folders onto a container that mounts them', () => {
+    const { h, remote, runtime, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    rmSync(join(home, 'runs/repo/a/out'), { recursive: true });
+    runtime.mounts.set('harness-repo-a', []);
+    h.refresh('a');
+    assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${join(home, 'runs/repo/a/out')}:/harness/out`));
+    assert.ok(existsSync(join(home, 'runs/repo/a/out')));
+  });
+
   it('flags a worker on an old image, and refresh moves it with its checkout and omp state', () => {
     const { h, remote, runtime, commit, work, home, environment } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
