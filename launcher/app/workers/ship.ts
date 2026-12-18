@@ -142,7 +142,7 @@ export const retire = (setup: Setup, id: string) => {
   const { runtime } = setup;
   const { changeId, container } = load(setup, id);
   const history = setup.runs.keepHistory(changeId, runtime.exec(container, ['sh', '-c', agentFiles]));
-  setup.say(`${id}'s agent lessons, sessions and ship log are in ${history}`);
+  setup.say(`${id}'s agent sessions, implement notes and ship log are in ${history}`);
   setup.tokens.revoke(container);
   runtime.removeRelays(id);
   runtime.remove(container);

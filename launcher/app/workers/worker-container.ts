@@ -6,7 +6,7 @@ import { gatewayName, gatewayPort, portOffset } from '../../domain/addresses.ts'
 import type { Command, Environment } from '../../ports/environment.ts';
 
 export const agentFiles =
-  'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d lessons sessions implement 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';
+  'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d sessions implement 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';
 
 export const link = ({ host }: Forward) => `http://127.0.0.1:${host}`;
 
@@ -23,7 +23,7 @@ export const toolsDir = (tools: Tools) => `omp-${tools.omp}-bun-${tools.bun}`;
 
 export const mounts = (setup: Setup, changeId: ChangeId) => [
   `${setup.git.mirrorPath(changeId.repo)}:/mirror:ro`, `${setup.runs.outbox(changeId)}:/harness/out`,
-  `${setup.runs.inbox(changeId)}:/harness/in:ro`];
+  `${setup.runs.inbox(changeId)}:/harness/in:ro`, `${setup.runs.shared(changeId)}:/harness/shared`];
 
 export const postCreate = (setup: Setup, container: string, environment: Environment) => {
   for (const command of environment.postCreate) {

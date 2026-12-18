@@ -220,11 +220,29 @@ tried again a minute later.
 `stuck` like a failed check. One `ship` runs per change at a time: it holds `ship.lock` in
 `~/.harness/runs/<repo>/<change>/`, and a second `ship` leaves its request unanswered, so the watcher tries it again a
 minute later. A request with `"done": true` ends the worker once its commits are on `main`, and
-its bundle may be left out when there is nothing more to ship. It answers `done`, keeps the worker's lessons, sessions
-and `implement` notes as `agent.tar` and its `log.jsonl` in `~/.harness/history/<repo>/<change>/`, then removes the
+its bundle may be left out when there is nothing more to ship. It answers `done`, keeps the worker's sessions and
+`implement` notes as `agent.tar` and its `log.jsonl` in `~/.harness/history/<repo>/<change>/`, then removes the
 worker, its token and its run.
 
-`refresh` moves a worker onto a new container when its image has changed or its container lacks the request mounts.
+`refresh` moves a worker onto a new container when its image has changed or its request or shared folder is missing
+on the host.
+
+## The shared folder
+
+Each worker has a folder it shares with the host, `~/.harness/shared/<repo>/<change>/` on the host and
+`/harness/shared` in the worker, read-write. The harness never removes it, even after `done` or `discard`, and reads
+nothing in it; a plugin in the worker decides what goes there.
+
+`harness-worker`'s [`share-lessons`](plugin/extensions/share-lessons.ts) points the worker's `~/.omp/agent/lessons` at
+`/harness/shared/lessons`, moving any incidents already captured there. Each incident a worker captures is then on the
+host as soon as it is written. To assess workers' incidents along with the host's own, add this line to
+`lessons/sources` in the agent directory that `omp config path` prints:
+
+```text
+~/.harness/shared/*/*/lessons/inbox.md
+```
+
+The folder's path names the worker each incident came from.
 
 ## Dashboard
 

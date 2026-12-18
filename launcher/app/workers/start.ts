@@ -36,7 +36,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
       admitted = true;
       runtime.ensureProxy(setup.proxyImage);
       step(setup, `starting worker ${container} at ${base.slice(0, 7)}`);
-      runs.makeInboxAndOutbox(changeId);
+      runs.makeRunFolders(changeId);
       runtime.startWorker(container, id, environment.image, mounts(setup, changeId));
       runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
       commitAs(setup, container, author);

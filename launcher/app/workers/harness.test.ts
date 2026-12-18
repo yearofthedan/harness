@@ -255,6 +255,16 @@ describe('start', () => {
     assert.ok(mounts.includes(`${join(home, 'runs/repo/a/in')}:/harness/in:ro`));
   });
 
+  it('mounts a writable shared folder that stays on the host after the worker ends', () => {
+    const { h, remote, runtime, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const shared = join(home, 'shared/repo/a');
+    assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${shared}:/harness/shared`));
+    writeFileSync(join(shared, 'note.md'), 'kept\n');
+    h.discard('a', { yes: true });
+    assert.equal(readFileSync(join(shared, 'note.md'), 'utf8'), 'kept\n');
+  });
+
   it('writes the worker its own gateway token, kept only as a digest on the host', () => {
     const { h, remote, runtime, clients } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
@@ -633,9 +643,9 @@ describe('a request from the worker', () => {
   it('retires the worker after shipping a done request, keeping its agent files and ship log', () => {
     const { h, remote, commit, work, home, runtime, clients } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    const lessons = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/lessons');
-    mkdirSync(lessons, { recursive: true });
-    writeFileSync(join(lessons, 'inbox.md'), '## 2026-12-18\n');
+    const sessions = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/sessions');
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, 'one.jsonl'), '{}\n');
     commit('a', 'two\n');
     send(work('a'), join(home, 'runs/repo/a'), 1, true);
     assert.equal(h.ship('a', { request: 1 }), true);
@@ -645,7 +655,7 @@ describe('a request from the worker', () => {
     assert.equal(existsSync(join(home, 'runs/repo/a')), false);
     const history = join(home, 'history/repo/a');
     assert.match(readFileSync(join(history, 'log.jsonl'), 'utf8'), /"result":"shipped"/);
-    assert.match(read('tar', ['-t', '-f', join(history, 'agent.tar')]), /lessons\/inbox\.md/);
+    assert.match(read('tar', ['-t', '-f', join(history, 'agent.tar')]), /sessions\/one\.jsonl/);
   });
 
   it('ends a worker on a done request with nothing left to ship', () => {
@@ -833,6 +843,15 @@ describe('refresh onto a new image', () => {
     h.refresh('a');
     assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${join(home, 'runs/repo/a/out')}:/harness/out`));
     assert.ok(existsSync(join(home, 'runs/repo/a/out')));
+  });
+
+  it('moves a worker that has no shared folder onto a container that mounts one', () => {
+    const { h, remote, runtime, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    rmSync(join(home, 'shared/repo/a'), { recursive: true });
+    runtime.mounts.set('harness-repo-a', []);
+    h.refresh('a');
+    assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${join(home, 'shared/repo/a')}:/harness/shared`));
   });
 
   it('flags a worker on an old image, and refresh moves it with its checkout and omp state', () => {

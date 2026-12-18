@@ -15,9 +15,9 @@ export const refresh = (setup: Setup, id: string) => {
   const mirrorPath = git.fetchMirror(record.repo);
   const environment = environmentAt(setup, mirrorPath, 'main', record.repo);
   const image = runtime.imageId(environment.image);
-  if (image !== record.image || !runs.hasOutbox(changeId)) {
+  if (image !== record.image || !runs.hasRunFolders(changeId)) {
     const omp = runtime.exec(container, ['sh', '-c', 'tar -c -C "$HOME" .omp']);
-    runs.makeInboxAndOutbox(changeId);
+    runs.makeRunFolders(changeId);
     runtime.remove(container, { keepVolume: true });
     runtime.startWorker(container, name, environment.image, mounts(setup, changeId));
     runtime.exec(container, ['sh', '-c', 'tar -x -C "$HOME"'], omp);
