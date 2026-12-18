@@ -46,6 +46,11 @@ root:
           files: runtime.ts
           dependencies: [domain, images, ports, shell]
           exposes: all
+        dockerProbe:
+          description: 'Telling whether the docker CLI is installed and reaches a container runtime'
+          files: docker-probe.ts
+          dependencies: [ports]
+          exposes: all
         environment:
           description: "Reading a repo's devcontainer.json into the environment its workers are built from"
           files: environment.ts
@@ -105,7 +110,7 @@ root:
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
-          dependencies: [activity, adapters, app, autoShip, dashboard, doctor, domain, environment, gateway, images, prompt, runtime, settings, shell, watch,
+          dependencies: [activity, adapters, app, autoShip, dashboard, doctor, dockerProbe, domain, environment, gateway, images, prompt, runtime, settings, shell, watch,
             'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:net', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
       test:

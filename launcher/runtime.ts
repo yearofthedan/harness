@@ -13,6 +13,7 @@ export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 const relayLabel = 'harness.relay';
 export const portOffset = 10000;
+export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
 
 type Container = { change: string; state: string; age?: string; oomKilled: boolean };
 
@@ -46,27 +47,41 @@ export type Runtime = {
   uid(image: string, user: string): string | undefined;
 };
 
-const exists = (run: Run, kind: 'network' | 'container', name: string): boolean => {
+const tryDocker = (run: Run, args: string[], options: Parameters<Run>[2] = { quiet: true }): boolean => {
   try {
-    run('docker', [kind, 'inspect', name], { quiet: true });
+    run('docker', args, options);
     return true;
   } catch {
     return false;
   }
 };
 
-export const dockerMissing =
-  'harness needs the docker CLI. With Colima on a Mac: brew install docker, then colima start --runtime docker';
-export const dockerStopped = 'docker reaches no container runtime. Start one: colima start --runtime docker';
-
-export const dockerProblem = (run: Run): string | undefined => {
+const tryDockerOutput = (run: Run, args: string[]): string | undefined => {
   try {
-    run('docker', ['info'], { quiet: true });
+    return text(run('docker', args, { quiet: true }));
+  } catch {
     return undefined;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? dockerMissing : dockerStopped;
   }
 };
+
+const exists = (run: Run, kind: 'network' | 'container', name: string): boolean => tryDocker(run, [kind, 'inspect', name]);
+
+const startRelay = (run: Run, change: string, worker: string, { port, host }: Forward, image: string): Forward => {
+  const inner = port + portOffset;
+  const relay = `${worker}-port-${port}`;
+  for (let offered = host; offered < host + 20; offered += 1) {
+    const started = tryDocker(run, ['run', '-d', '--name', relay, '--label', `${relayLabel}=${change}`,
+      '--restart', 'unless-stopped', ...confined, '-p', `127.0.0.1:${offered}:${inner}`, image,
+      'socat', `TCP-LISTEN:${inner},fork,reuseaddr`, `TCP:${worker}:${inner}`]) && tryDocker(run, ['network', 'connect', network, relay]);
+    if (started) return { port, host: offered };
+    run('docker', ['rm', '-f', relay], { quiet: true });
+  }
+  throw new Error(`127.0.0.1 has no free port from ${host} to ${host + 19} for ${change}'s port ${port}`);
+};
+
+const runsImage = (run: Run, container: string, image: string): boolean =>
+  text(run('docker', ['container', 'inspect', '--format', '{{.Image}}', container]))
+    === text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]));
 
 const oomKilledContainers = (run: Run, containers: string[]): Set<string> => {
   const lines = text(run('docker', ['container', 'inspect', '--format', '{{.Name}}\t{{.State.OOMKilled}}', ...containers]));
@@ -74,7 +89,30 @@ const oomKilledContainers = (run: Run, containers: string[]): Set<string> => {
     .filter(([, killed]) => killed === 'true').map(([name = '']) => name.replace(/^\//, '')));
 };
 
-export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
+const ensureProxy = (run: Run, image: string): 'kept' | 'started' | 'replaced' => {
+  if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);
+  const found = exists(run, 'container', proxy);
+  if (found && runsImage(run, proxy, image)) return 'kept';
+  if (found) run('docker', ['rm', '-f', proxy], { quiet: true });
+  run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
+  run('docker', ['network', 'connect', network, proxy]);
+  return found ? 'replaced' : 'started';
+};
+
+const gatewayRunArgs = ({ image, argv, env, secrets, mounts, user, version }: GatewaySpec): string[] => [
+  'run', '-d', '--name', gateway, '--restart', 'unless-stopped', '--user', user, ...confined,
+  '--label', `${versionLabel}=${version}`,
+  ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
+  ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv,
+];
+
+const workerContainers = (run: Run): Container[] => {
+  const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Names}}\t{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]));
+  if (lines === '') return [];
+  const rows = lines.split('\n').map((line) => line.split('\t'));
+  const killed = oomKilledContainers(run, rows.map(([name = '']) => name));
+  return rows.map(([name = '', change = '', state = '', age]) => ({ change, state, age, oomKilled: killed.has(name) }));
+};
 
 export const docker = (run: Run): Runtime => ({
   ensureImage(image, context, args = {}) {
@@ -84,71 +122,29 @@ export const docker = (run: Run): Runtime => ({
     return true;
   },
   hasImage(ref) {
-    try {
-      run('docker', ['image', 'inspect', ref], { quiet: true });
-      return true;
-    } catch {
-      return false;
-    }
+    return tryDocker(run, ['image', 'inspect', ref]);
   },
   startRelays(change, worker, ports, image) {
     this.removeRelays(change);
-    return ports.map(({ port, host }) => {
-      const inner = port + portOffset;
-      for (let offered = host; offered < host + 20; offered += 1) {
-        const relay = `${worker}-port-${port}`;
-        try {
-          run('docker', ['run', '-d', '--name', relay, '--label', `${relayLabel}=${change}`, '--restart', 'unless-stopped',
-            ...confined, '-p', `127.0.0.1:${offered}:${inner}`, image,
-            'socat', `TCP-LISTEN:${inner},fork,reuseaddr`, `TCP:${worker}:${inner}`], { quiet: true });
-          run('docker', ['network', 'connect', network, relay]);
-          return { port, host: offered };
-        } catch {
-          run('docker', ['rm', '-f', relay], { quiet: true });
-        }
-      }
-      throw new Error(`127.0.0.1 has no free port from ${host} to ${host + 19} for ${change}'s port ${port}`);
-    });
+    return ports.map((forward) => startRelay(run, change, worker, forward, image));
   },
   removeRelays(change) {
     const relays = text(run('docker', ['ps', '-aq', '--filter', `label=${relayLabel}=${change}`]));
     if (relays !== '') run('docker', ['rm', '-f', ...relays.split('\n')], { quiet: true });
   },
   ensureProxy(image) {
-    if (!exists(run, 'network', network)) run('docker', ['network', 'create', '--internal', network]);
-    let outcome: 'started' | 'replaced' = 'started';
-    if (exists(run, 'container', proxy)) {
-      const running = text(run('docker', ['container', 'inspect', '--format', '{{.Image}}', proxy]));
-      if (running === text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]))) return 'kept';
-      run('docker', ['rm', '-f', proxy], { quiet: true });
-      outcome = 'replaced';
-    }
-    run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', image]);
-    run('docker', ['network', 'connect', network, proxy]);
-    return outcome;
+    return ensureProxy(run, image);
   },
   label(container, key) {
-    try {
-      const value = text(run('docker', ['container', 'inspect', '--format', `{{index .Config.Labels "${key}"}}`, container], { quiet: true }));
-      return value === '' || value === '<no value>' ? undefined : value;
-    } catch {
-      return undefined;
-    }
+    const value = tryDockerOutput(run, ['container', 'inspect', '--format', `{{index .Config.Labels "${key}"}}`, container]);
+    return value === '' || value === '<no value>' ? undefined : value;
   },
-  startGateway({ image, argv, env, secrets, mounts, user, version }) {
-    run('docker', ['run', '-d', '--name', gateway, '--restart', 'unless-stopped', '--user', user, ...confined,
-      '--label', `${versionLabel}=${version}`,
-      ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
-      ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv],
-    { env: { ...process.env, ...secrets } });
+  startGateway(spec) {
+    run('docker', gatewayRunArgs(spec), { env: { ...process.env, ...spec.secrets } });
     run('docker', ['network', 'connect', network, gateway]);
   },
   state(container) {
-    try {
-      return text(run('docker', ['container', 'inspect', '--format', '{{.State.Status}}', container], { quiet: true }));
-    } catch {
-      return undefined;
-    }
+    return tryDockerOutput(run, ['container', 'inspect', '--format', '{{.State.Status}}', container]);
   },
   installTools(image, argv) {
     run('docker', ['run', '--rm', '--network', network, ...confined, '-v', `${toolsVolume}:/opt/tools`, image, ...argv],
@@ -176,40 +172,22 @@ export const docker = (run: Run): Runtime => ({
     run('docker', ['exec', container, ...argv], { terminal: true });
   },
   passes(container, argv) {
-    try {
-      run('docker', ['exec', container, ...argv], { terminal: true });
-      return true;
-    } catch {
-      return false;
-    }
+    return tryDocker(run, ['exec', container, ...argv], { terminal: true });
   },
   attach(container) {
     run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
   },
   remove(container, options = {}) {
     run('docker', ['rm', '-f', container], { quiet: true });
-    if (options.keepVolume) return;
-    try {
-      run('docker', ['volume', 'rm', container], { quiet: true });
-    } catch {
-      return;
-    }
+    if (!options.keepVolume) tryDocker(run, ['volume', 'rm', container]);
   },
   list() {
-    const lines = text(run('docker', ['ps', '-a', '--filter', `label=${label}`, '--format', `{{.Names}}\t{{.Label "${label}"}}\t{{.State}}\t{{.RunningFor}}`]));
-    if (lines === '') return [];
-    const rows = lines.split('\n').map((line) => line.split('\t'));
-    const killed = oomKilledContainers(run, rows.map(([name = '']) => name));
-    return rows.map(([name = '', change = '', state = '', age]) => ({ change, state, age, oomKilled: killed.has(name) }));
+    return workerContainers(run);
   },
   imageId(image) {
     return text(run('docker', ['image', 'inspect', '--format', '{{.Id}}', image]));
   },
   uid(image, user) {
-    try {
-      return text(run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u', user], { quiet: true }));
-    } catch {
-      return undefined;
-    }
+    return tryDockerOutput(run, ['run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u', user]);
   },
 });
