@@ -14,7 +14,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | `harness-<repo>-<change>-port-<port>`, one per forwarded port | Container on `harness` and the default network | Publishes the worker's port on the Mac's 127.0.0.1 |
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
 | `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
-| `harness` | Host | Mirrors, run records, exported changes, verifications; pushes with your own git login |
+| `harness` | Host | Mirrors, run records, ship logs; pushes with your own git login |
 
 Each worker image is the repo's own environment with the harness layer on top. The environment comes from the repo's
 `.devcontainer/devcontainer.json` (see [A repo's environment](#a-repos-environment)) or, for a repo without one, from
@@ -73,11 +73,11 @@ The harness applies these fields of the repo's own file:
 | --- | --- |
 | `image`, `build`, `features` | the devcontainer CLI builds the image from them |
 | `forwardPorts` | each port opens on the Mac's 127.0.0.1 |
-| `postCreateCommand` | runs in `/work` at `start` and `refresh`, and before `verify`'s check |
+| `postCreateCommand` | runs in `/work` at `start` and `refresh`, and before `ship`'s check |
 | `remoteUser` | the worker runs as this user, which must be the image's uid 1000 user |
 | `name`, `customizations`, `portsAttributes`, `otherPortsAttributes` | nothing: only an editor reads them |
 
-`start`, `refresh` and `verify` stop, naming everything in one message, when:
+`start`, `refresh` and `ship` stop, naming everything in one message, when:
 
 - the file sets any other field, such as `runArgs`, `mounts` or `postStartCommand`, since a worker would otherwise run
   differently from the editor;
@@ -89,8 +89,8 @@ The harness applies these fields of the repo's own file:
 What the base image declares, such as its default user, the harness layer replaces. The image must be Debian- or
 Ubuntu-based, because the harness layer installs git, tmux and socat with apt-get.
 
-`start` builds the environment as of the commit it starts from, `refresh` as of `main`, and `verify` as of the
-candidate, so a change to the environment is checked in the environment it describes.
+`start` builds the environment as of the commit it starts from, `refresh` as of `main`, and `ship` as of the
+commit it is about to push, so a change to the environment is checked in the environment it describes.
 
 A forwarded port opens on the Mac's 127.0.0.1 at the same number, or the next free one when another worker holds it;
 `start`, `list` and the dashboard show the link. A dev server in the worker can listen on its own localhost: the
@@ -147,17 +147,10 @@ harness list
 harness attach hopeful-otter            # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
                                         # starts a stopped worker and its omp session first
 harness refresh hopeful-otter           # environment from main, latest tools.json versions, omp on the same session
-harness finish hopeful-otter            # refuses uncommitted work; exports, then asks before retiring
-harness verify hopeful-otter            # rebase onto main, build that environment, postCreateCommand, ./do check
-harness publish hopeful-otter           # pushes the verified commit to main
-harness publish hopeful-otter --branch 274-fix-export-surface   # or to a branch of that name
-harness ship hopeful-otter [--branch <name>]                    # finish, verify and publish in one go
+harness ship hopeful-otter              # rebase its commits onto main, check them, push them to main; it keeps running
+harness ship hopeful-otter --branch 274-fix-export-surface   # or push them to a branch of that name
 harness discard hopeful-otter           # drops the change: worker, token and record; asks first if work would be lost
 ```
-
-`ship` stops at the first step that fails. It exports the change without retiring the worker, and retires it only once
-the check passes, so a failing check leaves the worker running for its agent to fix; ship it again after. It asks
-nothing, so the separate commands are for when you want to look between steps.
 
 `start` takes the repo from the checkout it runs in, and its `origin` is where the first start clones the mirror from.
 Outside a checkout, name the repo: `harness start warp` for one already mirrored, `harness start yearofthedan/warp` to
@@ -165,32 +158,38 @@ clone it from GitHub, or `--from <git url>` for any other remote. `--name <chang
 a generated name, since a worker often starts before anyone knows what it will change. Every other command takes the
 change's name alone, or `<repo>/<change>` when two repos have a change of that name.
 
-`publish` pushes to `main` unless `--branch` names a branch. A repo whose `main` takes changes only by pull request
-refuses the push, and `publish` then says so; publish to a branch and open the pull request from it.
+`ship` carries what the worker has committed and `main` lacks. It refuses while the worker has uncommitted changes. It
+fetches the mirror, rebases the commits onto `main` in a fresh clone, and checks the result as a new environment would:
+the environment built at that commit, its `postCreateCommand`, then `./do check` in a throwaway runner. Then it pushes
+to `main`, or with `--branch` to that branch, which it overwrites only while the branch still points at its own last push. The worker
+keeps running, so its agent can go on; a later `ship` carries only its new commits.
 
-`finish` writes `change.bundle`, `change.patch` and the agent's lessons and sessions to
-`~/.harness/runs/<repo>/<change>/`. Retiring removes the worker's token from `clients.json`, which the gateway rereads
-every 10 seconds. `verify` writes the change rebased onto `main` to `candidate-<main>.bundle` there and records its result under the
-`main` commit it ran on, so `publish` refuses once `main` moves. A change that no longer rebases cleanly starts again from `main`.
+Each attempt is a line in the change's `log.jsonl`, under `~/.harness/runs/<repo>/<change>/`: when, the worker's
+commit, the target and the `main` it ran on, and whether it shipped, failed its check, had its push refused or
+conflicted. A refused push to `main` gets one more rebase and check at once, since `main` may have moved during the check. A
+failed check leaves `main` as it was and writes the change, rebased onto it, to `candidate.bundle` beside the log.
 
-`discard` throws a change away at any stage. It asks first when the worker has commits that were never exported or
-uncommitted changes, or when a finished change was never published; `--yes` skips the question.
+A worker turns `stuck` when its commits conflict with `main`, or on its second failed attempt in a row; `list` and the
+dashboard show why. A shipped attempt makes it `running` again. A repo whose `main` takes changes only by pull request
+refuses the push to `main`, and the reason then names `--branch`.
+
+`discard` throws a change away. It asks first when the worker has uncommitted changes or unshipped commits;
+`--yes` skips the question. It removes the worker's token from `clients.json`, which the gateway rereads every 10
+seconds.
 
 ## Dashboard
 
 `harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. Each change shows
 its state, how long its container has run, the omp, Bun, Ponytail and snippets versions it runs and how often it was
-refreshed, a link to each omp session's transcript, and the actions its state allows: refresh, ship and finish while it
-runs; verify, publish and ship once finished; discard at any stage. An action runs the same `harness` command, and its
-output appears on the page. The page can't answer discard's question, so a discard that would lose work keeps the
+refreshed, its ships so far, why it is stuck if it is, a link to each omp session's transcript, and the actions
+refresh, ship and discard. An action runs the same `harness` command, and its output appears on the page. The page can't answer discard's question, so a discard that would lose work keeps the
 change and says so.
 
-A transcript is the session file copied out of the worker, or out of `agent.tar` once the worker has retired, and
-rendered by the host's `omp --export`. The page loads the viewer's scripts from the web.
+A transcript is the session file copied out of a running worker, and rendered by the host's `omp --export`. The page loads the viewer's scripts from the web.
 
 The link carries a token that the page trades for a cookie, and every action also posts the token. The server answers
-only to `127.0.0.1` and `localhost` and accepts posts only from its own origin. `ship` and `publish` push with your git
-login, so only this page can start them.
+only to `127.0.0.1` and `localhost` and accepts posts only from its own origin. `ship` pushes with your git login, so only
+this page can start it.
 
 ## Tests
 

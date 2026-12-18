@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { admit, revoke } from './clients.ts';
@@ -45,21 +45,33 @@ type RunRecord = {
   session: string;
   tools: Tools;
   toolHistory: Tools[];
-  state: 'running' | 'finished' | 'published';
+  state: 'running' | 'stuck';
+  stuck?: string;
+  failures?: number;
+};
+
+export type Ship = {
+  at: string; head: string; target: string; main: string; result: 'shipped' | 'failed' | 'refused' | 'conflict';
+  commit?: string; files?: string[];
 };
 
 export type Worker = {
-  id: string; state: string; age?: string; base: string; tools: Tools; toolHistory: Tools[]; oldImage: boolean;
-  oomKilled: boolean; links: string[];
+  id: string; state: string; stuck?: string; ships: Ship[]; age?: string; base: string; tools: Tools; toolHistory: Tools[];
+  oldImage: boolean; oomKilled: boolean; links: string[];
 };
 
 const link = ({ host }: Forward) => `http://127.0.0.1:${host}`;
 
+export const shipped = (ships: Ship[]): string => {
+  const done = ships.filter((ship) => ship.result === 'shipped');
+  const last = done.at(-1);
+  return last === undefined ? '0 ships'
+    : `${done.length} ship${done.length === 1 ? '' : 's'}, last ${last.commit?.slice(0, 7)} to ${last.target} at ${last.at}`;
+};
+
 export const stoppedNote = 'harness attach starts it';
 
 export const oomKilledNote = 'a process was killed for lack of memory; give the container runtime more memory';
-
-type Verification = { candidate: string; main: string; image: string; passed: boolean };
 
 export const stepPrefix = '… ';
 
@@ -257,64 +269,23 @@ export const harness = (setup: Setup) => {
       const record: RunRecord = JSON.parse(readFileSync(join(runDir(repo, change), 'run.json'), 'utf8'));
       const id = `${repo}/${change}`;
       const container = containers.get(id);
-      const state = record.state !== 'running' ? record.state
+      const state = record.state === 'stuck' ? 'stuck'
         : container === undefined ? 'missing' : container.state === 'exited' ? 'stopped' : container.state;
-      const oldImage = record.state === 'running' && record.layer !== setup.layer;
       return {
-        id, state, age: container?.age, base: record.base, tools: record.tools, toolHistory: record.toolHistory, oldImage,
-        oomKilled: record.state === 'running' && container?.oomKilled === true,
-        links: record.state === 'running' ? (record.ports ?? []).map(link) : [],
+        id, state, stuck: record.stuck, ships: shipLog(runDir(repo, change)), age: container?.age, base: record.base,
+        tools: record.tools, toolHistory: record.toolHistory, oldImage: record.layer !== setup.layer,
+        oomKilled: container?.oomKilled === true, links: (record.ports ?? []).map(link),
       };
     });
   };
 
   const sessionTree = (id: string): string => {
-    const { record, dir, container } = load(id);
+    const { container } = load(id);
     const tree = scratch('sessions');
-    const agent = join(dir, 'agent.tar');
-    const archive = record.state === 'running' ? runtime.exec(container, ['sh', '-c', workerAgentFiles])
-      : existsSync(agent) ? readFileSync(agent) : Buffer.alloc(0);
+    const archive = runtime.state(container) === 'running' ? runtime.exec(container, ['sh', '-c', workerAgentFiles])
+      : Buffer.alloc(0);
     if (archive.length > 0) run('tar', ['-x', '-C', tree], { input: archive, quiet: true });
     return tree;
-  };
-
-  const exportChange = (id: string): void => {
-    const { record, dir, container, mirror } = load(id);
-    const inWorker = (argv: string[]) => runtime.exec(container, argv);
-    const dirty = text(inWorker(['git', '-C', '/work', 'status', '--porcelain']));
-    if (dirty !== '') throw new Error(`${id} has uncommitted changes; commit or drop them first:\n${dirty}`);
-    const range = `${record.base}..HEAD`;
-    const commits = text(inWorker(['git', '-C', '/work', 'log', '--oneline', range]));
-    if (commits === '') throw new Error(`${id} has no commits since ${record.base.slice(0, 7)}`);
-    const bundle = inWorker(['git', '-C', '/work', 'bundle', 'create', '-', range]);
-    writeFileSync(join(dir, 'change.bundle'), bundle);
-    git(['-C', mirror, 'bundle', 'verify', '--quiet', join(dir, 'change.bundle')]);
-    writeFileSync(join(dir, 'change.patch'), inWorker(['git', '-C', '/work', 'format-patch', '--stdout', range]));
-    const agent = inWorker(['sh', '-c', workerAgentFiles]);
-    if (agent.length > 0) writeFileSync(join(dir, 'agent.tar'), agent);
-    say(commits);
-  };
-
-  const unsaved = (record: RunRecord, container: string): string | undefined => {
-    try {
-      const dirty = text(runtime.exec(container, ['git', '-C', '/work', 'status', '--porcelain']));
-      const commits = text(runtime.exec(container, ['git', '-C', '/work', 'log', '--oneline', `${record.base}..HEAD`]));
-      const lost = [commits && `${commits.split('\n').length} unexported commit(s)`, dirty && 'uncommitted changes'].filter(Boolean);
-      return lost.length > 0 ? `It has ${lost.join(' and ')}` : undefined;
-    } catch {
-      return 'Its worker can\'t be read, so it may hold unexported work';
-    }
-  };
-
-  const retire = (id: string) => {
-    const { record, save, container } = load(id);
-    step(`revoking the gateway token of ${id}`);
-    revoke(clients, container);
-    step(`removing worker ${container}`);
-    runtime.removeRelays(`${record.repo}/${record.change}`);
-    runtime.remove(container);
-    save({ ...record, state: 'finished' });
-    say(`${id} retired`);
   };
 
   const withErrorNote = <T>(note: string, work: () => T): T => {
@@ -325,45 +296,21 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const verifyChange = (id: string): boolean => {
-    const { record, dir, mirror } = load(id);
-    fetchMirror(record.repo);
-    const main = git(['-C', mirror, 'rev-parse', 'main']);
-    const checkout = scratch('verify');
-    const runner = `harness-verify-${record.repo}-${record.change}`;
+  const shipLog = (dir: string): Ship[] => {
+    const file = join(dir, 'log.jsonl');
+    if (!existsSync(file)) return [];
+    return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Ship);
+  };
+
+  const unsaved = (record: RunRecord, dir: string, container: string): string | undefined => {
     try {
-      git(['clone', '--quiet', mirror, checkout]);
-      git(['-C', checkout, 'fetch', '--quiet', join(dir, 'change.bundle'), 'HEAD']);
-      git(['-C', checkout, 'switch', '--quiet', '-c', 'candidate', 'FETCH_HEAD']);
-      try {
-        git(['-C', checkout, 'rebase', '--quiet', 'main'], true);
-      } catch {
-        throw new Error(`${id} does not rebase cleanly onto main ${main.slice(0, 7)}; start a new change from main`);
-      }
-      const candidate = git(['-C', checkout, 'rev-parse', 'HEAD']);
-      const bundle = join(dir, `candidate-${main}.bundle`);
-      git(['-C', checkout, 'bundle', 'create', '--quiet', bundle, 'main..candidate']);
-      const whereRebased = `the change rebased onto main is in ${bundle}`;
-      const { passed, image } = withErrorNote(whereRebased, () => {
-        const environment = environmentAt(checkout, candidate, record.repo);
-        runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
-        runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
-        return {
-          passed: environment.postCreate.every((command) => {
-            step(`postCreateCommand: ${shown(command)}`);
-            return runtime.passes(runner, argv(command));
-          }) && runtime.passes(runner, ['harness-verify']),
-          image: runtime.imageId(environment.image),
-        };
-      });
-      const verification: Verification = { candidate, main, image, passed };
-      writeFileSync(join(dir, `verify-${main}.json`), `${JSON.stringify(verification, null, 2)}\n`);
-      say(`${id} ${passed ? 'passed' : 'failed'} as ${candidate.slice(0, 7)} on main ${main.slice(0, 7)}`);
-      if (!passed) say(whereRebased);
-      return passed;
-    } finally {
-      runtime.remove(runner);
-      rmSync(checkout, { recursive: true, force: true });
+      const dirty = text(runtime.exec(container, ['git', '-C', '/work', 'status', '--porcelain']));
+      const head = text(runtime.exec(container, ['git', '-C', '/work', 'rev-parse', 'HEAD']));
+      const carried = head === record.base || shipLog(dir).some((ship) => ship.result === 'shipped' && ship.head === head);
+      const lost = [!carried && 'unshipped commits', dirty && 'uncommitted changes'].filter(Boolean);
+      return lost.length > 0 ? `It has ${lost.join(' and ')}` : undefined;
+    } catch {
+      return 'Its worker can\'t be read, so it may hold unshipped commits';
     }
   };
 
@@ -376,33 +323,136 @@ export const harness = (setup: Setup) => {
     }
   };
 
-  const publish = (id: string, options: { branch?: string } = {}) => {
-    const { record, save, dir, mirror } = load(id);
-    fetchMirror(record.repo);
-    const main = git(['-C', mirror, 'rev-parse', 'main']);
-    const file = join(dir, `verify-${main}.json`);
-    const verification: Verification | undefined = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
-    if (!verification?.passed) {
-      throw new Error(`${id} has no passing verification on main ${main.slice(0, 7)}; run harness verify ${id}`);
-    }
-    const ref = `refs/harness/${record.change}`;
-    git(['-C', mirror, 'fetch', '--quiet', join(dir, `candidate-${main}.bundle`), `+candidate:${ref}`]);
-    if (git(['-C', mirror, 'rev-parse', ref]) !== verification.candidate) {
-      throw new Error(`${id}'s candidate bundle is not the verified commit ${verification.candidate.slice(0, 7)}`);
-    }
-    checkBranch(options.branch);
-    const target = options.branch ? `refs/heads/${options.branch}` : 'refs/heads/main';
-    const url = git(['-C', mirror, 'config', 'remote.origin.url']);
+  const exportHead = (id: string): string => {
+    const { dir, container, mirror } = load(id);
+    const inWorker = (argv: string[]) => runtime.exec(container, argv);
+    const dirty = text(inWorker(['git', '-C', '/work', 'status', '--porcelain']));
+    if (dirty !== '') throw new Error(`${id} has uncommitted changes; commit or drop them first:\n${dirty}`);
+    const commits = text(inWorker(['git', '-C', '/work', 'log', '--oneline', 'origin/main..HEAD']));
+    if (commits === '') throw new Error(`${id}'s commits are all on main already; commit something to ship`);
+    const bundle = join(dir, 'head.bundle');
+    writeFileSync(bundle, inWorker(['git', '-C', '/work', 'bundle', 'create', '-', 'HEAD', '^origin/main']));
+    git(['-C', mirror, 'bundle', 'verify', '--quiet', bundle]);
+    say(commits);
+    return text(inWorker(['git', '-C', '/work', 'rev-parse', 'HEAD']));
+  };
+
+  type Candidate = { main: string; commit: string } | { main: string; conflicts: string[] };
+
+  const rebased = (checkout: string, bundle: string, mirror: string): Candidate => {
+    git(['clone', '--quiet', mirror, checkout]);
+    const main = git(['-C', checkout, 'rev-parse', 'main']);
+    git(['-C', checkout, 'fetch', '--quiet', bundle, 'HEAD']);
+    git(['-C', checkout, 'switch', '--quiet', '-c', 'candidate', 'FETCH_HEAD']);
     try {
-      git(['-C', mirror, 'push', '--quiet', url, `${verification.candidate}:${target}`]);
+      git(['-C', checkout, 'rebase', '--quiet', 'main'], true);
     } catch {
-      throw new Error(options.branch
-        ? `${url} refused the push to ${options.branch}; git's message above says why`
-        : `${url} refused the push to main; git's message above says why. A repo that takes changes only by pull `
-          + `request refuses it: harness publish ${id} --branch <name> pushes to a branch instead`);
+      const conflicts = git(['-C', checkout, 'diff', '--name-only', '--diff-filter=U']).split('\n').filter(Boolean);
+      return { main, conflicts };
     }
-    save({ ...record, state: 'published' });
-    say(`${id} published ${verification.candidate.slice(0, 7)} to ${target.replace('refs/heads/', '')}`);
+    return { main, commit: git(['-C', checkout, 'rev-parse', 'HEAD']) };
+  };
+
+  const passes = (id: string, checkout: string, commit: string, repo: string): boolean => {
+    const runner = `harness-verify-${id.replace('/', '-')}`;
+    try {
+      const environment = environmentAt(checkout, commit, repo);
+      runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
+      runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(checkout));
+      return environment.postCreate.every((command) => {
+        step(`postCreateCommand: ${shown(command)}`);
+        return runtime.passes(runner, argv(command));
+      }) && runtime.passes(runner, ['harness-verify']);
+    } finally {
+      runtime.remove(runner);
+    }
+  };
+
+  const pushed = (mirror: string, commit: string, branch: string | undefined, lease: string): boolean => {
+    const url = git(['-C', mirror, 'config', 'remote.origin.url']);
+    const args = branch === undefined
+      ? [`${commit}:refs/heads/main`]
+      : [`--force-with-lease=refs/heads/${branch}:${lease}`, `${commit}:refs/heads/${branch}`];
+    try {
+      git(['-C', mirror, 'push', '--quiet', url, ...args]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const attempt = (given: string, options: { branch?: string } = {}): boolean => {
+    checkBranch(options.branch);
+    const { record, save, dir, mirror } = load(given);
+    const id = `${record.repo}/${record.change}`;
+    const head = exportHead(id);
+    const target = options.branch ?? 'main';
+    const candidate = join(dir, 'candidate.bundle');
+    let failures = record.failures ?? 0;
+    const log = (ship: Omit<Ship, 'at' | 'head' | 'target'>) =>
+      appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), head, target, ...ship })}\n`);
+    const failed = (reason: string, stuck: boolean): false => {
+      failures += 1;
+      if (stuck || failures >= 2) {
+        save({ ...record, state: 'stuck', stuck: reason, failures });
+        say(`${id} is stuck: ${reason}`);
+      } else {
+        save({ ...record, failures });
+        say(`${id} not shipped: ${reason}`);
+      }
+      return false;
+    };
+    for (;;) {
+      step(`fetching the mirror of ${record.repo}`);
+      fetchMirror(record.repo);
+      const checkout = scratch('ship');
+      try {
+        const rebase = rebased(checkout, join(dir, 'head.bundle'), mirror);
+        const { main } = rebase;
+        if ('conflicts' in rebase) {
+          log({ main, result: 'conflict', files: rebase.conflicts });
+          return failed(`rebase onto main ${main.slice(0, 7)} conflicts in ${rebase.conflicts.join(', ')}`, true);
+        }
+        const { commit } = rebase;
+        if (commit === main) {
+          say(`${id}'s commits are already on main ${main.slice(0, 7)}; nothing to push`);
+          return true;
+        }
+        git(['-C', checkout, 'bundle', 'create', '--quiet', candidate, 'main..candidate']);
+        const whereRebased = `the change rebased onto main is in ${candidate}`;
+        step(`checking ${commit.slice(0, 7)} on main ${main.slice(0, 7)}`);
+        if (!withErrorNote(whereRebased, () => passes(id, checkout, commit, record.repo))) {
+          log({ main, result: 'failed', commit });
+          say(whereRebased);
+          return failed(`the check failed on ${commit.slice(0, 7)}, main ${main.slice(0, 7)}`, false);
+        }
+        const lease = shipLog(dir).findLast((ship) => ship.result === 'shipped' && ship.target === target)?.commit ?? '';
+        git(['-C', mirror, 'fetch', '--quiet', candidate, `+candidate:refs/harness/${record.change}`]);
+        step(`pushing ${commit.slice(0, 7)} to ${target}`);
+        if (!pushed(mirror, commit, options.branch, lease)) {
+          log({ main, result: 'refused', commit });
+          const reason = options.branch
+            ? `${options.branch} refused the push; git printed why when ship ran`
+            : `main refused the push; git printed why when ship ran. A repo that takes changes only by pull request `
+              + `refuses pushes to main: harness ship ${id} --branch <name> pushes to a branch`;
+          if (failures === 0 && options.branch === undefined) {
+            failures = 1;
+            say(`${id}: main refused the push; rebasing and checking again`);
+            continue;
+          }
+          return failed(reason, false);
+        }
+        log({ main, result: 'shipped', commit });
+        rmSync(candidate, { force: true });
+        fetchMirror(record.repo);
+        const { stuck: _cleared, ...rest } = record;
+        save({ ...rest, state: 'running', failures: 0 });
+        say(`${id} shipped ${commit.slice(0, 7)} to ${target}`);
+        return true;
+      } finally {
+        rmSync(checkout, { recursive: true, force: true });
+      }
+    }
   };
 
   return {
@@ -462,7 +512,6 @@ export const harness = (setup: Setup) => {
 
     refresh(id: string) {
       const { record, save, container } = load(id);
-      if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker refreshes`);
       const author = requireIdentity();
       startIfStopped(`${record.repo}/${record.change}`, container);
       commitAs(container, author);
@@ -489,7 +538,6 @@ export const harness = (setup: Setup) => {
 
     attach(id: string) {
       const { record, container } = load(id);
-      if (record.state !== 'running') throw new Error(`${id} is ${record.state}; only a running worker has a session to attach to`);
       if (startIfStopped(`${record.repo}/${record.change}`, container)) {
         listen(container, record.ports ?? []);
         step(`restarting omp ${record.tools.omp} on its session`);
@@ -500,9 +548,10 @@ export const harness = (setup: Setup) => {
     },
 
     list(): string[] {
-      return workers().map(({ id, state, base, oldImage, oomKilled, links }) =>
-        `${id}\t${state}${state === 'stopped' ? ` (${stoppedNote})` : ''}${oldImage ? ' (old image: harness refresh moves it)' : ''}`
-        + `${oomKilled ? ` (${oomKilledNote})` : ''}\t${base.slice(0, 7)}${links.map((found) => `\t${found}`).join('')}`);
+      return workers().map(({ id, state, stuck, ships, oldImage, oomKilled, links }) =>
+        `${id}\t${state}${stuck ? `: ${stuck}` : ''}${state === 'stopped' ? ` (${stoppedNote})` : ''}`
+        + `${oldImage ? ' (old image: harness refresh moves it)' : ''}${oomKilled ? ` (${oomKilledNote})` : ''}`
+        + `\t${shipped(ships)}${links.map((found) => `\t${found}`).join('')}`);
     },
 
     workers,
@@ -530,22 +579,9 @@ export const harness = (setup: Setup) => {
       }
     },
 
-    finish(id: string, options: { yes?: boolean } = {}) {
-      const { record, dir } = load(id);
-      if (record.state !== 'running') throw new Error(`${id} is already ${record.state}`);
-      exportChange(id);
-      say(`${id}'s export is in ${dir}; no checkout has it until harness publish ${id} or harness ship ${id}`);
-      if (!options.yes && !setup.confirm(`Retire ${id}? Its worker and token are deleted.`)) {
-        say(`${id} kept running`);
-        return;
-      }
-      retire(id);
-    },
-
     discard(id: string, options: { yes?: boolean } = {}) {
       const { record, dir, container } = load(id);
-      const risk = record.state === 'running' ? unsaved(record, container)
-        : record.state === 'finished' ? 'its export was never published' : undefined;
+      const risk = unsaved(record, dir, container);
       if (risk !== undefined && !options.yes && !setup.confirm(`Discard ${id}? ${risk}.`)) {
         say(`${id} kept; harness discard ${id} --yes drops it anyway`);
         return;
@@ -557,26 +593,6 @@ export const harness = (setup: Setup) => {
       say(`${id} discarded`);
     },
 
-    verify(id: string): boolean {
-      const { record } = load(id);
-      if (record.state === 'running') throw new Error(`${id} is still running; harness finish exports it first`);
-      return verifyChange(id);
-    },
-
-    publish,
-
-    ship(id: string, options: { branch?: string } = {}): boolean {
-      checkBranch(options.branch);
-      const { record } = load(id);
-      const running = record.state === 'running';
-      if (running) exportChange(id);
-      if (!verifyChange(id)) {
-        say(running ? `${id} kept running, so its agent can fix what failed` : `${id} not published`);
-        return false;
-      }
-      if (running) retire(id);
-      publish(id, options);
-      return true;
-    },
+    ship: attempt,
   };
 };

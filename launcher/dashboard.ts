@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Activity } from './activity.ts';
-import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './harness.ts';
+import { oomKilledNote, shipped, stepPrefix, stoppedNote, type Worker } from './harness.ts';
 
 
 type DashboardSetup = {
@@ -19,12 +19,9 @@ type DashboardSetup = {
 export type Request = { method: string; url: string; headers: Record<string, string | undefined>; body: string };
 type Response = { status: number; headers: Record<string, string>; body: string | Buffer };
 
-const actions: Record<string, { running?: boolean; branch: boolean; argv: (id: string) => string[] }> = {
-  refresh: { running: true, branch: false, argv: (id) => ['refresh', id] },
-  ship: { running: true, branch: true, argv: (id) => ['ship', id] },
-  finish: { running: true, branch: false, argv: (id) => ['finish', id, '--yes'] },
-  verify: { running: false, branch: false, argv: (id) => ['verify', id] },
-  publish: { running: false, branch: true, argv: (id) => ['publish', id] },
+const actions: Record<string, { branch: boolean; argv: (id: string) => string[] }> = {
+  refresh: { branch: false, argv: (id) => ['refresh', id] },
+  ship: { branch: true, argv: (id) => ['ship', id] },
   discard: { branch: false, argv: (id) => ['discard', id] },
 };
 
@@ -63,8 +60,7 @@ export const dashboard = (setup: DashboardSetup) => {
   };
 
   const row = (worker: Worker, sessions: string[]) => {
-    const running = !['finished', 'published'].includes(worker.state);
-    const buttons = Object.entries(actions).filter(([, action]) => action.running === undefined || action.running === running).map(([name, action]) =>
+    const buttons = Object.entries(actions).map(([name, action]) =>
       `<form method="post" action="/action"><input type="hidden" name="token" value="${token}">`
       + `<input type="hidden" name="change" value="${escape(worker.id)}"><input type="hidden" name="action" value="${name}">`
       + (action.branch ? '<input name="branch" placeholder="branch (main if empty)" size="18">' : '')
@@ -74,8 +70,9 @@ export const dashboard = (setup: DashboardSetup) => {
       + `${escape(session.split('/').at(-1) ?? session)}</a>`).join('<br>');
     const opens = worker.links.map((url) => `<br><a href="${escape(url)}">${escape(url)}</a>`).join('');
     return `<tr><td><b>${escape(worker.id)}</b><br><small>from ${escape(worker.base.slice(0, 7))}</small>${opens}</td>`
-      + `<td>${escape(worker.state)}${worker.state === 'stopped' ? `<br><small>${stoppedNote}</small>` : ''}${worker.oldImage ? '<br><small>old image: refresh moves it</small>' : ''}`
-      + `${worker.oomKilled ? `<br><small>${oomKilledNote}</small>` : ''}</td><td>${escape(worker.age ?? '')}</td><td>${shortTools(worker)}`
+      + `<td>${escape(worker.state)}${worker.stuck ? `<br><small>${escape(worker.stuck)}</small>` : ''}`
+      + `${worker.state === 'stopped' ? `<br><small>${stoppedNote}</small>` : ''}${worker.oldImage ? '<br><small>old image: refresh moves it</small>' : ''}`
+      + `${worker.oomKilled ? `<br><small>${oomKilledNote}</small>` : ''}<br><small>${escape(shipped(worker.ships))}</small></td><td>${escape(worker.age ?? '')}</td><td>${shortTools(worker)}`
       + `${worker.toolHistory.length > 1 ? `<br><small>refreshed ${worker.toolHistory.length - 1}×</small>` : ''}</td>`
       + `<td>${links || '<small>none yet</small>'}</td><td>${buttons}</td></tr>`;
   };

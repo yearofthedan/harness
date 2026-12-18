@@ -28,11 +28,9 @@ const usage = `usage: harness <command> [arguments] [options]
   gateway up|down|status
   upgrade                                     pull snippets, then bring images, proxy and gateway up to date
   doctor
-  finish <repo>/<change> [--yes]
+  ship <repo>/<change> [--branch <name>]      rebase the worker's commits onto main, check them, and push them to main or
+                                              the branch; the worker keeps running
   discard <repo>/<change> [--yes]             drop a change: its worker, token and record; asks first if work would be lost
-  verify <repo>/<change>
-  publish <repo>/<change> [--branch <name>]
-  ship <repo>/<change> [--branch <name>]      finish, verify and publish, stopping at the first failure
   dashboard [--port <port>]                   a page on 127.0.0.1 showing each change, with its actions
 
 A change is <repo>/<change>, or just <change> when no other repo has one of that name.`;
@@ -66,7 +64,7 @@ const [command, id = ''] = positionals;
 
 process.env.COPYFILE_DISABLE = '1';
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
-const recorded = ['start', 'refresh', 'finish', 'discard', 'verify', 'publish', 'ship', 'upgrade'].includes(command ?? '')
+const recorded = ['start', 'refresh', 'discard', 'ship', 'upgrade'].includes(command ?? '')
   || (command === 'gateway' && id !== 'status');
 const activity = recorded ? record(home, process.argv.slice(2)) : undefined;
 const say = (line: string) => {
@@ -287,7 +285,7 @@ const probes: Probes = {
     workerImage.ref, 'node', '--input-type=module', '-e', probeScript]))),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'finish', 'discard', 'verify', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
+const needsDocker = ['start', 'refresh', 'attach', 'list', 'discard', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
@@ -323,14 +321,8 @@ try {
     case 'list':
       for (const line of h.list()) console.log(line);
       break;
-    case 'finish':
-      h.finish(id, { yes: values.yes });
-      break;
     case 'discard':
       h.discard(id, { yes: values.yes });
-      break;
-    case 'verify':
-      if (!h.verify(id)) process.exitCode = 1;
       break;
     case 'gateway':
       if (id === 'up') await control.up();
@@ -390,9 +382,6 @@ try {
       }).listen(port, '127.0.0.1', () => console.log(`harness dashboard: http://127.0.0.1:${port}/?token=${token}`));
       break;
     }
-    case 'publish':
-      h.publish(id, { branch: values.branch });
-      break;
     default:
       console.error(usage);
       process.exitCode = 2;

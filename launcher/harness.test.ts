@@ -408,51 +408,6 @@ describe('refresh', () => {
     h.refresh('repo/a');
     assert.equal(git(join(home, 'mirrors', 'repo.git'), 'rev-parse', 'main'), git(upstream, 'rev-parse', 'HEAD'));
   });
-
-  it('refuses a worker that has finished', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    assert.throws(() => h.refresh('repo/a'), /only a running worker refreshes/);
-  });
-});
-
-describe('finish', () => {
-  it('says where a finished change was exported to', () => {
-    const { h, remote, commit, home, said } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    assert.ok(said.includes(`repo/a's export is in ${join(home, 'runs/repo/a')}; no checkout has it until harness publish repo/a or harness ship repo/a`));
-  });
-
-  it('refuses while the checkout has uncommitted changes', () => {
-    const { h, remote, work } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    writeFileSync(join(work('a'), 'notes.md'), 'unsaved\n');
-    assert.throws(() => h.finish('repo/a', { yes: true }), /uncommitted changes/);
-  });
-
-  it('exports the commits, then revokes the token and removes the worker', () => {
-    const { h, remote, home, commit, runtime, clients } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    assert.ok(existsSync(join(home, 'runs/repo/a/change.bundle')));
-    assert.match(readFileSync(join(home, 'runs/repo/a/change.patch'), 'utf8'), /edit for a/);
-    assert.deepEqual(admitted(clients), []);
-    assert.equal(runtime.containers.size, 0);
-  });
-
-  it('keeps the worker and its token when the export is not confirmed', () => {
-    const { h, remote, commit, runtime, clients } = machine([false]);
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a');
-    assert.deepEqual(admitted(clients), ['harness-repo-a']);
-    assert.equal(runtime.containers.size, 1);
-  });
 });
 
 describe('discard', () => {
@@ -466,7 +421,7 @@ describe('discard', () => {
     assert.deepEqual(h.list(), []);
   });
 
-  it('asks first when commits were never exported, and keeps the worker on no', () => {
+  it('asks first when the worker has unshipped commits, and keeps the worker on no', () => {
     const { h, remote, commit, runtime, clients } = machine([false]);
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
@@ -475,14 +430,20 @@ describe('discard', () => {
     assert.equal(runtime.containers.size, 1);
   });
 
-  it('asks first about a finished change that was never published', () => {
-    const { h, remote, home, commit } = machine([false]);
+  it('asks first when the worker has uncommitted changes', () => {
+    const { h, remote, work, runtime } = machine([false]);
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    writeFileSync(join(work('a'), 'notes.md'), 'unsaved\n');
+    h.discard('a');
+    assert.equal(runtime.containers.size, 1);
+  });
+
+  it('drops a worker without asking once a ship has pushed its commits', () => {
+    const { h, remote, home, commit } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
-    h.finish('a', { yes: true });
+    h.ship('a', { branch: '274-fix' });
     h.discard('a');
-    assert.ok(existsSync(join(home, 'runs/repo/a/change.bundle')));
-    h.discard('a', { yes: true });
     assert.equal(existsSync(join(home, 'runs/repo/a')), false);
   });
 
@@ -495,99 +456,137 @@ describe('discard', () => {
   });
 });
 
-describe('verify and publish', () => {
-  it('publishes a verified change to main', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    assert.equal(h.verify('repo/a'), true);
-    h.publish('repo/a');
-    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
-  });
+const ships = (home: string, change = 'a') =>
+  readFileSync(join(home, 'runs/repo', change, 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
-  it('refuses to publish a change whose check failed', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'broken\n');
-    h.finish('repo/a', { yes: true });
-    assert.equal(h.verify('repo/a'), false);
-    assert.throws(() => h.publish('repo/a'), /no passing verification/);
-  });
+const record = (home: string, change = 'a') => JSON.parse(readFileSync(join(home, 'runs/repo', change, 'run.json'), 'utf8'));
 
-  it('refuses to publish once main has moved since the verification', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    h.start({ repo: 'repo' }, { name: 'b' });
-    commit('a', 'from a\n');
-    h.finish('repo/a', { yes: true });
-    assert.equal(h.verify('repo/a'), true);
-    commit('b', 'from b\n');
-    h.finish('repo/b', { yes: true });
-    assert.equal(h.verify('repo/b'), true);
-    h.publish('repo/a');
-    assert.throws(() => h.publish('repo/b'), /no passing verification on main/);
-  });
-
-  it('refuses to verify a change that no longer rebases onto main', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    h.start({ repo: 'repo' }, { name: 'b' });
-    commit('a', 'from a\n');
-    commit('b', 'from b\n');
-    h.finish('repo/a', { yes: true });
-    h.finish('repo/b', { yes: true });
-    h.verify('repo/a');
-    h.publish('repo/a');
-    assert.throws(() => h.verify('repo/b'), /does not rebase cleanly/);
-  });
-
-  it('publishes to the branch it is given', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    h.verify('repo/a');
-    h.publish('repo/a', { branch: '274-fix-thing' });
-    assert.equal(git(remote, 'show', '274-fix-thing:notes.md'), 'two');
-    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
-  });
-
-  it('offers a branch when the remote refuses the push to main', () => {
-    const { h, remote, commit } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    h.verify('repo/a');
-    writeFileSync(join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\ngrep -q refs/heads/main && exit 1\nexit 0\n');
-    chmodSync(join(remote, 'hooks', 'pre-receive'), 0o755);
-    assert.throws(() => h.publish('repo/a'), /refused the push to main.*--branch <name>/s);
-    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
-  });
-});
+const hook = (remote: string, script: string) => {
+  writeFileSync(join(remote, 'hooks', 'pre-receive'), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(remote, 'hooks', 'pre-receive'), 0o755);
+};
 
 describe('ship', () => {
-  it('exports, verifies, retires and publishes a running change', () => {
-    const { h, remote, commit, clients } = machine();
+  it('pushes the worker\'s commits to main and keeps the worker running, with its token', () => {
+    const { h, remote, commit, runtime, clients, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
     assert.equal(h.ship('a'), true);
     assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
-    assert.deepEqual(admitted(clients), []);
-    assert.match(h.list()[0] ?? '', /\tpublished\t/);
+    assert.ok(runtime.containers.has('harness-repo-a'));
+    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    const [entry] = ships(home);
+    assert.equal(entry.result, 'shipped');
+    assert.equal(entry.target, 'main');
+    assert.equal(entry.commit, git(remote, 'rev-parse', 'main'));
+    assert.match(h.list()[0] ?? '', new RegExp(`^repo/a\\trunning\\t1 ship, last ${entry.commit.slice(0, 7)} to main at `));
   });
 
-  it('keeps the worker and its token running when the check fails, so its agent can fix it', () => {
-    const { h, remote, commit, runtime, clients } = machine();
+  it('carries only the new commits on the next ship, while the worker\'s origin/main predates the first ship', () => {
+    const { h, remote, commit } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.ship('a');
+    commit('a', 'three\n');
+    assert.equal(h.ship('a'), true);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'three');
+    assert.deepEqual(git(remote, 'log', '--format=%s', 'main').split('\n'), ['edit for a', 'edit for a', 'first']);
+  });
+
+  it('succeeds with nothing to push when main already has the worker\'s commits', () => {
+    const { h, remote, commit, said } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.ship('a');
+    assert.equal(h.ship('a'), true);
+    assert.match(said.at(-1) ?? '', /^repo\/a's commits are already on main [0-9a-f]{7}; nothing to push$/);
+  });
+
+  it('refuses uncommitted changes, and a worker with no commits', () => {
+    const { h, remote, work } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.throws(() => h.ship('a'), /commits are all on main already/);
+    writeFileSync(join(work('a'), 'notes.md'), 'unsaved\n');
+    assert.throws(() => h.ship('a'), /uncommitted changes/);
+  });
+
+  it('keeps a failed check off main and the worker running, and marks it stuck on a second failure in a row', () => {
+    const { h, remote, commit, runtime, home, said } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'broken\n');
     assert.equal(h.ship('a'), false);
     assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
     assert.ok(runtime.containers.has('harness-repo-a'));
-    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    assert.match(said.at(-1) ?? '', /^repo\/a not shipped: the check failed on [0-9a-f]{7}, main [0-9a-f]{7}$/);
+    assert.equal(record(home).state, 'running');
+    assert.equal(h.ship('a'), false);
+    assert.equal(record(home).state, 'stuck');
+    assert.match(h.list()[0] ?? '', /^repo\/a\tstuck: the check failed on /);
     commit('a', 'fixed\n');
+    assert.equal(h.ship('a'), true);
+    assert.equal(record(home).state, 'running');
+    assert.equal(record(home).stuck, undefined);
+  });
+
+  it('marks a worker stuck at once when its commits conflict with main, naming the files', () => {
+    const { h, remote, commit, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    h.start({ repo: 'repo' }, { name: 'b' });
+    commit('a', 'from a\n');
+    commit('b', 'from b\n');
+    h.ship('a');
+    assert.equal(h.ship('b'), false);
+    assert.equal(record(home, 'b').state, 'stuck');
+    assert.match(record(home, 'b').stuck, /^rebase onto main [0-9a-f]{7} conflicts in notes\.md$/);
+    assert.deepEqual(ships(home, 'b')[0].files, ['notes.md']);
+  });
+
+  it('rebases and checks once more when main refuses the push', () => {
+    const { h, remote, commit, home, root } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    hook(remote, `[ -e ${root}/refused ] && exit 0; touch ${root}/refused; exit 1`);
+    assert.equal(h.ship('a'), true);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
+    assert.deepEqual(ships(home).map((entry) => entry.result), ['refused', 'shipped']);
+  });
+
+  it('marks a worker stuck when main refuses the push twice, offering a branch', () => {
+    const { h, remote, commit, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    hook(remote, 'grep -q refs/heads/main && exit 1\nexit 0');
+    assert.equal(h.ship('a'), false);
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
+    assert.equal(record(home).state, 'stuck');
+    assert.match(record(home).stuck, /refused.*--branch <name>/s);
+  });
+
+  it('pushes to the branch it is given, and again to that branch after more commits', () => {
+    const { h, remote, commit } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
     assert.equal(h.ship('a', { branch: '274-fix' }), true);
-    assert.equal(git(remote, 'show', '274-fix:notes.md'), 'fixed');
+    commit('a', 'three\n');
+    assert.equal(h.ship('a', { branch: '274-fix' }), true);
+    assert.equal(git(remote, 'show', '274-fix:notes.md'), 'three');
+    assert.equal(git(remote, 'show', 'main:notes.md'), 'one');
+  });
+
+  it('refuses to push over a branch someone else moved', () => {
+    const { h, remote, commit, root } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    h.ship('a', { branch: '274-fix' });
+    const other = join(root, 'other');
+    git(root, 'clone', '--quiet', '--branch', '274-fix', remote, other);
+    writeFileSync(join(other, 'extra.md'), 'theirs\n');
+    git(other, 'add', '.');
+    git(other, 'commit', '--quiet', '-m', 'theirs');
+    git(other, 'push', '--quiet', 'origin', '274-fix');
+    commit('a', 'three\n');
+    assert.equal(h.ship('a', { branch: '274-fix' }), false);
+    assert.equal(git(remote, 'show', '274-fix:extra.md'), 'theirs');
   });
 
   it('refuses a bad branch name before it touches the worker', () => {
@@ -760,14 +759,11 @@ describe('the repo environment', () => {
     assert.deepEqual(runtime.relays.get('repo/b'), [{ port: 4173, host: 4174 }]);
   });
 
-  it('closes the ports of a change it retires or discards', () => {
-    const { h, remote, runtime, environment, commit } = machine();
+  it('closes the ports of a change it discards', () => {
+    const { h, remote, runtime, environment } = machine();
     environment.forwardPorts = [4173];
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    h.start({ repo: 'repo' }, { name: 'b' });
-    commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
-    h.discard('repo/b', { yes: true });
+    h.discard('repo/a', { yes: true });
     assert.equal(runtime.relays.size, 0);
   });
 
@@ -781,13 +777,12 @@ describe('the repo environment', () => {
     assert.ok(runtime.ran.some((argv) => argv.join(' ') === 'harness-ports 4173:14173'));
   });
 
-  it('verifies a change in the environment it describes, after its postCreateCommand', () => {
+  it('checks a change in the environment it describes, after its postCreateCommand', () => {
     const { h, remote, runtime, environment, commit } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
     environment.postCreate = ['touch created'];
-    assert.equal(h.verify('repo/a'), true);
+    assert.equal(h.ship('repo/a'), true);
     assert.deepEqual(environment.built, ['one\n', 'two\n']);
     assert.ok(runtime.ran.some((argv) => argv[0] === 'harness-verify-repo-a' && argv.at(-1) === 'touch created'));
   });
@@ -799,32 +794,29 @@ describe('the repo environment', () => {
     assert.ok(!said.some((line) => line.includes('building the environment')));
   });
 
-  it('fails a verification whose postCreateCommand fails, without running the check', () => {
+  it('fails a check whose postCreateCommand fails, without running the check', () => {
     const { h, remote, environment, commit } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
     environment.postCreate = ['false'];
-    assert.equal(h.verify('repo/a'), false);
+    assert.equal(h.ship('repo/a'), false);
   });
 
-  it('points a refused verification at the change rebased onto main', () => {
+  it('points a refused check at the change rebased onto main', () => {
     const { h, remote, environment, commit, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
     environment.refusal = 'refused';
-    assert.throws(() => h.verify('repo/a'),
-      new RegExp(`^Error: refused\\nthe change rebased onto main is in ${join(home, 'runs/repo/a')}/candidate-[0-9a-f]{40}\\.bundle$`));
+    assert.throws(() => h.ship('repo/a'),
+      new RegExp(`^Error: refused\\nthe change rebased onto main is in ${join(home, 'runs/repo/a')}/candidate\\.bundle$`));
   });
 
-  it('points a failed verification at the change rebased onto main', () => {
+  it('points a failed check at the change rebased onto main', () => {
     const { h, remote, environment, commit, home, said } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
-    h.finish('repo/a', { yes: true });
     environment.postCreate = ['false'];
-    h.verify('repo/a');
-    assert.match(said.at(-1) ?? '', new RegExp(`^the change rebased onto main is in ${join(home, 'runs/repo/a')}/candidate-[0-9a-f]{40}\\.bundle$`));
+    h.ship('repo/a');
+    assert.ok(said.includes(`the change rebased onto main is in ${join(home, 'runs/repo/a')}/candidate.bundle`));
   });
 });

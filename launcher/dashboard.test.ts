@@ -5,11 +5,12 @@ import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
-const running: Worker = { id: 'warp/hopeful-otter', state: 'running', age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
-const stopped: Worker = { id: 'warp/quiet-fern', state: 'stopped', base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
-const finished: Worker = { id: 'warp/brave-yak', state: 'finished', base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
+const ship = { at: '2026-12-17T09:21:40Z', head: 'h', target: 'main', main: 'm', result: 'shipped' as const, commit: 'e81f03a9' };
+const running: Worker = { id: 'warp/hopeful-otter', state: 'running', ships: [ship], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
+const stopped: Worker = { id: 'warp/quiet-fern', state: 'stopped', ships: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
+const stuck: Worker = { id: 'warp/brave-yak', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
 
-const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, finished]) => {
+const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck]) => {
   const spawned: string[][] = [];
   const clock = 20_000;
   const control = dashboard({
@@ -57,7 +58,7 @@ describe('dashboard', () => {
     assert.equal((await ask('GET', '/', { headers: { host: 'evil.example:7777' } })).status, 421);
   });
 
-  it('shows each change with its state, age, ports, tools, transcripts and the actions its state allows', async () => {
+  it('shows each change with its state, ships, age, ports, tools, transcripts and its actions', async () => {
     const body = String((await board().ask('GET', '/')).body);
     assert.match(body, /warp\/hopeful-otter/);
     assert.match(body, /<a href="http:\/\/127\.0\.0\.1:4173">/);
@@ -69,13 +70,12 @@ describe('dashboard', () => {
     assert.match(body, /killed for lack of memory/);
     assert.match(body, /href="\/transcript\?change=warp%2Fhopeful-otter&amp;session=sessions%2F--work--%2F2026_abc\.jsonl"/);
     assert.match(body, /gateway harness-gateway running/);
-    const [runningRow = '', finishedRow = ''] = body.split('<tr>').slice(2);
-    assert.match(runningRow, /value="ship"/);
-    assert.doesNotMatch(runningRow, /value="publish"/);
-    assert.match(finishedRow, /value="publish"/);
-    assert.doesNotMatch(finishedRow, /value="refresh"/);
-    assert.match(runningRow, /value="discard"/);
-    assert.match(finishedRow, /value="discard"/);
+    assert.match(body, /1 ship, last e81f03a to main at 2026-12-17T09:21:40Z/);
+    assert.match(body, /stuck<br><small>rebase onto main 91ab2e4 conflicts in src\/load\.ts<\/small>/);
+    const [runningRow = '', stuckRow = ''] = body.split('<tr>').slice(2);
+    for (const row of [runningRow, stuckRow]) {
+      for (const action of ['refresh', 'ship', 'discard']) assert.match(row, new RegExp(`value="${action}"`));
+    }
   });
 
   it('runs an action through the CLI, sending the branch it was given', async () => {
@@ -116,7 +116,7 @@ describe('dashboard', () => {
 
   it('refuses an action from another site or without the page token', async () => {
     const { ask, spawned } = board();
-    const fields = { token: 'secret', change: running.id, action: 'finish' };
+    const fields = { token: 'secret', change: running.id, action: 'ship' };
     assert.equal((await ask('POST', '/action', { headers: { origin: 'https://evil.example' }, body: form(fields) })).status, 403);
     assert.equal((await ask('POST', '/action', { body: form({ ...fields, token: '' }) })).status, 403);
     assert.equal((await ask('POST', '/action', { body: form({ ...fields, action: 'rm' }) })).status, 400);
