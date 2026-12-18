@@ -180,7 +180,8 @@ seconds.
 
 ## Shipping from the worker
 
-A worker asks the host to ship by writing to request folders mounted from its run:
+A worker asks the host to ship by writing to request folders mounted from its run. dev-mainline's
+[`integrate`](../plugins/dev-mainline/extensions/integrate.ts) tool writes these requests. The folders hold:
 
 ```text
 ~/.harness/runs/warp/hopeful-otter/
