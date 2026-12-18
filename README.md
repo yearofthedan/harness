@@ -196,7 +196,8 @@ A worker asks the host to ship by writing to request folders mounted from its ru
 
 `harness watch` ships these requests for the repos listed in `~/.harness/auto-ship`, one repo name a line, with `#`
 starting a comment. The dashboard's switch keeps the file's other lines and comments as written. List a repo when you
-trust its check to put a change on `main` unreviewed; every other repo ships when you run `harness ship`. The watcher records its pid in `~/.harness/watch.pid` and logs to `~/.harness/watch.log`:
+trust its check to put a change on `main` unreviewed; every other repo ships when you run `harness ship`. The watcher
+records its pid in `~/.harness/watch.pid` and logs to `~/.harness/watch.log`:
 
 - `gateway up` starts it in the background;
 - `start` starts it when it is stopped;
