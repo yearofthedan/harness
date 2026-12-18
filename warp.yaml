@@ -102,10 +102,15 @@ root:
           files: doctor.ts
           dependencies: [app, environment, gateway]
           exposes: all
+        dashboardPage:
+          description: "The HTML of the dashboard's home and request pages, drawn from a view of workers, runs and auto-ship repos"
+          files: dashboard-page.ts
+          dependencies: [activity, app, domain, requests]
+          exposes: all
         dashboard:
-          description: 'The local web page of workers and recent commands; its buttons run harness commands'
+          description: 'Serves the dashboard on 127.0.0.1: checks the host and token, routes GET and POST, and runs the harness commands its buttons ask for'
           files: dashboard.ts
-          dependencies: [activity, app, domain, requests, 'node:crypto']
+          dependencies: [activity, app, dashboardPage, 'node:crypto']
           exposes: all
         cli:
           description: 'Parses the arguments and wires every part to the host'
