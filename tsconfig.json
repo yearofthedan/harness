@@ -6,5 +6,5 @@
     "noEmit": true,
     "strict": true
   },
-  "include": ["launcher/*.ts"]
+  "include": ["launcher/**/*.ts"]
 }

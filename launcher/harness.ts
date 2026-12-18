@@ -3,14 +3,18 @@ import {
   appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { admit, revoke } from './clients.ts';
 import type { CheckedEnvironment, Command, Environment } from './environment.ts';
-import { corepackCache, type Forward, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
+import { corepackCache, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
 import { requestOutput, shipRequests, type ShipRequest, writeAnswer } from './requests.ts';
+import { freeName, parseChangeId, type RepoSource } from './domain/change.ts';
+import {
+  afterFailure, afterShip, alreadyShipped, type Forward, leaseFor, retriesRefusedPush, type RunRecord, type Ship, shipped, type Tools,
+  workerState,
+} from './domain/run.ts';
 
-export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
 export type Plugin = 'ponytail' | 'snippets';
 
 type Setup = {
@@ -38,26 +42,6 @@ export type Identity = { name: string; email: string };
 export const missingIdentityFix = 'git on this machine is missing user.name or user.email, and a worker commits as you. '
   + 'Run: git config --global user.name "Your Name" && git config --global user.email you@example.com';
 
-type RunRecord = {
-  repo: string;
-  change: string;
-  base: string;
-  image: string;
-  layer?: string;
-  ports?: Forward[];
-  session: string;
-  tools: Tools;
-  toolHistory: Tools[];
-  state: 'running' | 'stuck';
-  stuck?: string;
-  failures?: number;
-};
-
-export type Ship = {
-  at: string; head: string; target: string; main: string; result: 'shipped' | 'failed' | 'refused' | 'conflict';
-  commit?: string; files?: string[];
-};
-
 export type Worker = {
   id: string; repo: string; state: string; stuck?: string; ships: Ship[]; requests: ShipRequest[]; age?: string; base: string;
   tools: Tools; toolHistory: Tools[]; oldImage: boolean; oomKilled: boolean; links: string[];
@@ -65,52 +49,11 @@ export type Worker = {
 
 const link = ({ host }: Forward) => `http://127.0.0.1:${host}`;
 
-export const shipped = (ships: Ship[]): string => {
-  const done = ships.filter((ship) => ship.result === 'shipped');
-  const last = done.at(-1);
-  return last === undefined ? '0 ships'
-    : `${done.length} ship${done.length === 1 ? '' : 's'}, last ${last.commit?.slice(0, 7)} to ${last.target} at ${last.at}`;
-};
-
 export const stoppedNote = 'harness attach starts it';
 
 export const oomKilledNote = 'a process was killed for lack of memory; give the container runtime more memory';
 
 export const stepPrefix = '… ';
-
-const name = /^[a-z0-9][a-z0-9._-]*$/;
-
-export const parse = (id: string): { repo: string; change: string } => {
-  const [repo = '', change = '', ...rest] = id.split('/');
-  if (!name.test(repo) || !name.test(change) || rest.length > 0) {
-    throw new Error(`${id} is not a change: write <repo>/<change>, lowercase letters, digits, dots and dashes`);
-  }
-  return { repo, change };
-};
-
-const adjectives = ['amber', 'brave', 'calm', 'clever', 'eager', 'fuzzy', 'gentle', 'happy', 'hopeful', 'jolly',
-  'keen', 'lively', 'lucky', 'mellow', 'nimble', 'plucky', 'quiet', 'rapid', 'sunny', 'swift', 'tidy', 'witty'];
-const nouns = ['badger', 'comet', 'falcon', 'fern', 'gecko', 'heron', 'koala', 'lynx', 'maple', 'otter', 'panda',
-  'pebble', 'puffin', 'quokka', 'raven', 'robin', 'tiger', 'unicorn', 'walrus', 'willow', 'wombat', 'yak'];
-const pick = (words: string[]) => words[randomInt(words.length)];
-
-type RepoSource = { repo: string; from?: string };
-
-export const repoSource = (spec: string | undefined, originUrl: () => string): RepoSource => {
-  if (spec) {
-    const [owner, project, ...rest] = spec.split('/');
-    if (project === undefined) return { repo: spec };
-    if (rest.length > 0 || !owner || !project) throw new Error(`${spec} is not a repo: write <repo> or <owner>/<repo>`);
-    return { repo: project.toLowerCase(), from: `https://github.com/${owner}/${project}.git` };
-  }
-  let url: string;
-  try {
-    url = originUrl();
-  } catch {
-    throw new Error('harness start needs a repo: run it inside a checkout with an origin remote, or name one: harness start <repo>');
-  }
-  return { repo: basename(url.replace(/\/+$/, ''), '.git').toLowerCase(), from: url };
-};
 
 const workerAgentFiles =
   'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d lessons sessions implement 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';
@@ -136,21 +79,14 @@ export const harness = (setup: Setup) => {
 
   const resolve = (id: string) => {
     if (id === '') throw new Error('name a change: harness list shows them');
-    if (id.includes('/')) return parse(id);
+    if (id.includes('/')) return parseChangeId(id);
     const found = changes().filter(({ change }) => change === id);
     if (found.length === 1 && found[0]) return found[0];
     if (found.length > 1) throw new Error(`${id} names a change in ${found.map(({ repo }) => repo).join(' and ')}: write <repo>/${id}`);
     throw new Error(`no change called ${id}; harness list shows them`);
   };
 
-  const fresh = (): string => {
-    const taken = new Set(changes().map(({ change }) => change));
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const candidate = `${pick(adjectives)}-${pick(nouns)}`;
-      if (!taken.has(candidate)) return candidate;
-    }
-    throw new Error('could not find a free change name; pass --name');
-  };
+  const fresh = (): string => freeName(new Set(changes().map(({ change }) => change)), randomInt);
 
   const load = (id: string) => {
     const { repo, change } = resolve(id);
@@ -273,8 +209,7 @@ export const harness = (setup: Setup) => {
       const record: RunRecord = JSON.parse(readFileSync(join(runDir(repo, change), 'run.json'), 'utf8'));
       const id = `${repo}/${change}`;
       const container = containers.get(id);
-      const state = record.state === 'stuck' ? 'stuck'
-        : container === undefined ? 'missing' : container.state === 'exited' ? 'stopped' : container.state;
+      const state = workerState(record, container);
       return {
         id, repo, state, stuck: record.stuck, ships: shipLog(runDir(repo, change)), requests: shipRequests(runDir(repo, change)),
         age: container?.age, base: record.base,
@@ -311,8 +246,7 @@ export const harness = (setup: Setup) => {
     try {
       const dirty = text(runtime.exec(container, ['git', '-C', '/work', 'status', '--porcelain']));
       const head = text(runtime.exec(container, ['git', '-C', '/work', 'rev-parse', 'HEAD']));
-      const carried = head === record.base || shipLog(dir).some((ship) => ship.result === 'shipped' && ship.head === head);
-      const lost = [!carried && 'unshipped commits', dirty && 'uncommitted changes'].filter(Boolean);
+      const lost = [!alreadyShipped(record, shipLog(dir), head) && 'unshipped commits', dirty && 'uncommitted changes'].filter(Boolean);
       return lost.length > 0 ? `It has ${lost.join(' and ')}` : undefined;
     } catch {
       return 'Its worker can\'t be read, so it may hold unshipped commits';
@@ -396,14 +330,13 @@ export const harness = (setup: Setup) => {
     let failures = record.failures ?? 0;
     const log = (ship: Omit<Ship, 'at' | 'head' | 'target'>) =>
       appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), head, target, ...ship })}\n`);
-    const failed = (reason: string, stuck: boolean): Outcome => {
-      failures += 1;
-      if (stuck || failures >= 2) {
-        save({ ...record, state: 'stuck', stuck: reason, failures });
+    const failed = (reason: string, conflict: boolean): Outcome => {
+      const next = afterFailure(record, failures, reason, conflict);
+      save(next);
+      if (next.state === 'stuck') {
         say(`${id} is stuck: ${reason}`);
         return { result: 'stuck', reason };
       }
-      save({ ...record, failures });
       say(`${id} not shipped: ${reason}`);
       return { result: 'failed', reason };
     };
@@ -431,7 +364,7 @@ export const harness = (setup: Setup) => {
           say(whereRebased);
           return failed(`the check failed on ${commit.slice(0, 7)}, main ${main.slice(0, 7)}`, false);
         }
-        const lease = shipLog(dir).findLast((ship) => ship.result === 'shipped' && ship.target === target)?.commit ?? '';
+        const lease = leaseFor(shipLog(dir), target);
         git(['-C', mirror, 'fetch', '--quiet', candidate, `+candidate:refs/harness/${record.change}`]);
         step(`pushing ${commit.slice(0, 7)} to ${target}`);
         if (!pushed(mirror, commit, options.branch, lease)) {
@@ -440,7 +373,7 @@ export const harness = (setup: Setup) => {
             ? `${options.branch} refused the push; git printed why when ship ran`
             : `main refused the push; git printed why when ship ran. A repo that takes changes only by pull request `
               + `refuses pushes to main: harness ship ${id} --branch <name> pushes to a branch`;
-          if (failures === 0 && options.branch === undefined) {
+          if (retriesRefusedPush(failures, options.branch)) {
             failures = 1;
             say(`${id}: main refused the push; rebasing and checking again`);
             continue;
@@ -450,8 +383,7 @@ export const harness = (setup: Setup) => {
         log({ main, result: 'shipped', commit });
         rmSync(candidate, { force: true });
         fetchMirror(record.repo);
-        const { stuck: _cleared, ...rest } = record;
-        save({ ...rest, state: 'running', failures: 0 });
+        save(afterShip(record));
         say(`${id} shipped ${commit.slice(0, 7)} to ${target}`);
         return { result: 'shipped', commit, main };
       } finally {
@@ -529,7 +461,7 @@ export const harness = (setup: Setup) => {
       const { repo } = source;
       const change = options.name ?? fresh();
       const id = `${repo}/${change}`;
-      parse(id);
+      parseChangeId(id);
       const dir = runDir(repo, change);
       if (existsSync(dir)) throw new Error(`${id} already exists`);
       if (runtime.state(gateway) !== 'running') throw new Error('the gateway is not running; start it with harness gateway up');

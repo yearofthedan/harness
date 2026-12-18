@@ -244,5 +244,5 @@ this page can start it.
 
 ## Tests
 
-`node --test 'harness/launcher/*.test.ts'` runs the launcher against real git and a local stand-in for the container
+`node --test 'harness/launcher/**/*.test.ts'` runs the domain's unit tests, and runs the launcher against real git and a local stand-in for the container
 runtime.

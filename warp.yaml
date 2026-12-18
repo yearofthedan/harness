@@ -6,7 +6,16 @@ root:
     launcher:
       description: 'The host-side harness command: starts, ships and discards workers, and runs the broker, gateway and dashboard'
       dir: harness/launcher
+      ruleset: { rules: { module-dependencies: { ignore: [domain] } } }
       modules:
+        domain:
+          description: 'What a run is and the rules it follows, with no I/O. Every layer uses it, so module-dependencies leaves it out of the count'
+          dir: domain
+          dependencies: ['node:path']
+          exposes: all
+          test:
+            modules:
+              tests: { files: '*.test.ts', of: [self], dependencies: ['node:assert', 'node:test'] }
         shell:
           description: 'Running a host command and reading its output'
           files: shell.ts
@@ -25,7 +34,7 @@ root:
         runtime:
           description: 'The containers, networks and volumes the harness runs on, and the docker commands behind them'
           files: runtime.ts
-          dependencies: [images, shell]
+          dependencies: [domain, images, shell]
           exposes: all
         environment:
           description: "Reading a repo's devcontainer.json into the environment its workers are built from"
@@ -57,9 +66,9 @@ root:
           dependencies: ['node:fs', 'node:path']
           exposes: all
         workers:
-          description: "A worker's life: start, attach, refresh, ship and discard, with its run record and ship log"
+          description: "A worker's life: start, attach, refresh, ship and discard"
           files: harness.ts
-          dependencies: [clients, environment, requests, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
+          dependencies: [clients, domain, environment, requests, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
           exposes: all
         gateway:
           description: 'Starting, stopping and checking the host broker and the gateway container'
@@ -79,12 +88,12 @@ root:
         dashboard:
           description: 'The local web page of workers and recent commands; its buttons run harness commands'
           files: dashboard.ts
-          dependencies: [activity, requests, workers, 'node:crypto']
+          dependencies: [activity, domain, requests, workers, 'node:crypto']
           exposes: all
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
-          dependencies: [activity, autoShip, dashboard, doctor, environment, gateway, images, prompt, runtime, settings, shell, watch, workers,
+          dependencies: [activity, autoShip, dashboard, doctor, domain, environment, gateway, images, prompt, runtime, settings, shell, watch, workers,
             'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:net', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
       test:

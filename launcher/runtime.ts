@@ -1,3 +1,4 @@
+import type { Forward } from './domain/run.ts';
 import type { Image } from './images.ts';
 import { type Run, text } from './shell.ts';
 
@@ -11,8 +12,6 @@ export const toolsVolume = 'harness-tools';
 const label = 'harness.change';
 const relayLabel = 'harness.relay';
 export const portOffset = 10000;
-
-export type Forward = { port: number; host: number };
 
 type Container = { change: string; state: string; age?: string; oomKilled: boolean };
 
