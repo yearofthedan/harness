@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { autoShipRepos, watchControl, watcher, writeAnswer } from './watch.ts';
+import { writeAnswer } from './requests.ts';
+import { watchControl, watcher } from './watch.ts';
 
 const setup = (repos = 'warp\n') => {
   const home = mkdtempSync(join(tmpdir(), 'harness-watch-'));
@@ -49,13 +50,6 @@ const setup = (repos = 'warp\n') => {
 };
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-
-describe('autoShipRepos', () => {
-  it('reads one repo per line, skipping blanks and comments', () => {
-    const { home } = setup('# trusted checks\nwarp\n\nsnippets  # its own harness\n');
-    assert.deepEqual(autoShipRepos(home), ['warp', 'snippets']);
-  });
-});
 
 describe('watcher', () => {
   it('marks workers of listed repos as watched, and fetches those repos\' mirrors', () => {

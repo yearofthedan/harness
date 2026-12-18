@@ -6,12 +6,22 @@ import type { Worker } from './harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
 const ship = { at: '2026-12-17T09:21:40Z', head: 'h', target: 'main', main: 'm', result: 'shipped' as const, commit: 'e81f03a9' };
-const running: Worker = { id: 'warp/hopeful-otter', state: 'running', ships: [ship], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
-const stopped: Worker = { id: 'warp/quiet-fern', state: 'stopped', ships: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
-const stuck: Worker = { id: 'warp/brave-yak', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
+const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
+const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
+const stuck: Worker = { id: 'warp/brave-yak', repo: 'warp', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], requests: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
 
-const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck]) => {
+const shipping: Worker = { ...running, id: 'snippets/calm-heron', repo: 'snippets', ships: [], requests: [
+  { n: 4, sent: 0, done: false },
+  { n: 3, sent: 0, done: false, answer: { result: 'failed', reason: 'the check failed' } },
+  { n: 2, sent: 0, done: false, answer: { result: 'carried', by: 3 } },
+  { n: 1, sent: 0, done: false, answer: { result: 'shipped', commit: 'e81f03a9' } },
+] };
+
+const outputs: Record<string, string> = { 'snippets/calm-heron#4': 'running ./do check\n<lint>', 'snippets/calm-heron#3': 'check failed\n' };
+
+const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp']) => {
   const spawned: string[][] = [];
+  const switched: [string, boolean][] = [];
   const clock = 20_000;
   const control = dashboard({
     token: 'secret',
@@ -28,12 +38,15 @@ const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [
       output('ok\n');
       return 42;
     },
+    autoShip: () => listed,
+    setAutoShip: (repo, on) => switched.push([repo, on]),
+    requestOutput: (id, n) => outputs[`${id}#${n}`],
   });
   const ask = (method: string, url: string, extra: Partial<Request> = {}) => control.handle({
     method, url, body: '', ...extra,
     headers: { host: '127.0.0.1:7777', cookie: 'harness_token=secret', ...extra.headers },
   });
-  return { control, spawned, ask };
+  return { control, spawned, switched, ask };
 };
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
@@ -71,7 +84,7 @@ describe('dashboard', () => {
     assert.match(body, /href="\/transcript\?change=warp%2Fhopeful-otter&amp;session=sessions%2F--work--%2F2026_abc\.jsonl"/);
     assert.match(body, /gateway harness-gateway running/);
     assert.match(body, /1 ship, last e81f03a to main at 2026-12-17T09:21:40Z/);
-    assert.match(body, /stuck<br><small>rebase onto main 91ab2e4 conflicts in src\/load\.ts<\/small>/);
+    assert.match(body, /stuck<br><small>rebase onto main 91ab2e4 conflicts in src\/load\.ts<\/small><br><small>inspect it with <code>harness attach warp\/brave-yak<\/code>/);
     const [runningRow = '', stuckRow = ''] = body.split('<tr>').slice(2);
     for (const row of [runningRow, stuckRow]) {
       for (const action of ['refresh', 'ship', 'discard']) assert.match(row, new RegExp(`value="${action}"`));
@@ -128,5 +141,37 @@ describe('dashboard', () => {
     const ok = await ask('GET', `/transcript?change=${encodeURIComponent(running.id)}&session=${encodeURIComponent('sessions/--work--/2026_abc.jsonl')}`);
     assert.equal(String(ok.body), '<html>transcript</html>');
     assert.equal((await ask('GET', `/transcript?change=${encodeURIComponent(running.id)}&session=..%2F..%2Fetc%2Fpasswd`)).status, 404);
+  });
+
+  it('shows each change\'s latest requests, with the output of the one shipping now', async () => {
+    const body = String((await board([], [], [shipping]).ask('GET', '/')).body);
+    assert.match(body, /<details open><summary>#4 shipping<\/summary><pre>running \.\/do check\n&#60;lint&#62;<\/pre><\/details>/);
+    assert.match(body, /<a href="\/request\?change=snippets%2Fcalm-heron&amp;n=3">#3<\/a> failed: the check failed/);
+    assert.match(body, /#2<\/a> carried by #3/);
+    assert.match(body, /#1<\/a> shipped e81f03a/);
+    assert.match(body, /http-equiv="refresh" content="3"/);
+  });
+
+  it('serves the output of a request the change has', async () => {
+    const { ask } = board([], [], [shipping]);
+    assert.match(String((await ask('GET', '/request?change=snippets%2Fcalm-heron&n=3')).body), /<pre>check failed\n<\/pre>/);
+    assert.equal((await ask('GET', '/request?change=snippets%2Fcalm-heron&n=9')).status, 404);
+    assert.equal((await ask('GET', '/request?change=warp%2Fhopeful-otter&n=3')).status, 404);
+  });
+
+  it('offers an auto-ship switch for each repo with a change or on the auto-ship list', async () => {
+    const body = String((await board([], [], [shipping], ['warp']).ask('GET', '/')).body);
+    assert.match(body, /value="snippets"><input type="hidden" name="on" value="1">snippets: you ship it by hand <button>auto-ship<\/button>/);
+    assert.match(body, /value="warp"><input type="hidden" name="on" value="0">warp: the watcher ships it <button>stop auto-ship<\/button>/);
+  });
+
+  it('switches auto-ship for a known repo only, with the page token', async () => {
+    const { ask, switched } = board([], [], [shipping], ['warp']);
+    const sent = (fields: Record<string, string>) => ask('POST', '/auto-ship', { headers: { origin: 'http://127.0.0.1:7777' }, body: form(fields) });
+    assert.equal((await sent({ token: 'secret', repo: 'snippets', on: '1' })).status, 303);
+    assert.equal((await sent({ token: 'secret', repo: 'warp', on: '0' })).status, 303);
+    assert.equal((await sent({ token: 'secret', repo: 'elsewhere', on: '1' })).status, 400);
+    assert.equal((await sent({ token: '', repo: 'snippets', on: '1' })).status, 403);
+    assert.deepEqual(switched, [['snippets', true], ['warp', false]]);
   });
 });

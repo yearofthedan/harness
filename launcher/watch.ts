@@ -1,24 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
-export const autoShipFile = (home: string) => join(home, 'auto-ship');
-
-export const autoShipRepos = (home: string): string[] => {
-  const file = autoShipFile(home);
-  if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').split('\n').map((line) => line.replace(/#.*/, '').trim()).filter(Boolean);
-};
-
-export const writeAnswer = (inbox: string, n: number, body: Record<string, unknown>) => {
-  mkdirSync(inbox, { recursive: true });
-  writeFileSync(join(inbox, `${n}.json.tmp`), `${JSON.stringify(body)}\n`);
-  renameSync(join(inbox, `${n}.json.tmp`), join(inbox, `${n}.json`));
-};
-
-export const shipping = (home: string) => {
-  const repos = autoShipRepos(home);
-  return repos.length > 0 ? `ships ${repos.join(', ')}` : `ships the repos ${autoShipFile(home)} lists, and it lists none`;
-};
+import { autoShipRepos, shipping } from './auto-ship.ts';
+import { writeAnswer } from './requests.ts';
 
 type Attempt = { done: Promise<number> };
 

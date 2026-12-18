@@ -195,8 +195,8 @@ A worker asks the host to ship by writing to request folders mounted from its ru
 ```
 
 `harness watch` ships these requests for the repos listed in `~/.harness/auto-ship`, one repo name a line, with `#`
-starting a comment. List a repo when you trust its check to put a change on `main` unreviewed; every other repo ships
-when you run `harness ship`. The watcher records its pid in `~/.harness/watch.pid` and logs to `~/.harness/watch.log`:
+starting a comment. The dashboard's switch keeps the file's other lines and comments as written. List a repo when you
+trust its check to put a change on `main` unreviewed; every other repo ships when you run `harness ship`. The watcher records its pid in `~/.harness/watch.pid` and logs to `~/.harness/watch.log`:
 
 - `gateway up` starts it in the background;
 - `start` starts it when it is stopped;
@@ -219,15 +219,25 @@ worker, its token and its run.
 
 ## Dashboard
 
-`harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. Each change shows
-its state, how long its container has run, the omp, Bun, Ponytail and snippets versions it runs and how often it was
-refreshed, its ships so far, why it is stuck if it is, a link to each omp session's transcript, and the actions
-refresh, ship and discard. An action runs the same `harness` command, and its output appears on the page. The page can't answer discard's question, so a discard that would lose work keeps the
-change and says so.
+`harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. The page shows:
+
+- whether the broker, gateway and watcher are running;
+- a switch per repo that adds it to or removes it from the auto-ship list
+  ([Shipping from the worker](#shipping-from-the-worker));
+- for each change: its state, how long its container has run, the omp, Bun, Ponytail and snippets versions it runs and
+  how often it was refreshed, its ships so far, and why it is stuck if it is, with the `harness attach` command to
+  inspect it;
+- each change's latest requests with their answers, each linking to what `harness ship` printed, and the live output of
+  the request being shipped;
+- a link to each omp session's transcript, and the actions refresh, ship and discard.
+
+An action runs the same `harness` command, and its output appears on the page. The page can't answer discard's
+question, so a discard that would lose work keeps the change and says so.
 
 A transcript is the session file copied out of a running worker, and rendered by the host's `omp --export`. The page loads the viewer's scripts from the web.
 
-The link carries a token that the page trades for a cookie, and every action also posts the token. The server answers
+The link carries a token that the page trades for a cookie, and every action and auto-ship switch also posts the
+token. The server answers
 only to `127.0.0.1` and `localhost` and accepts posts only from its own origin. `ship` pushes with your git login, so only
 this page can start it.
 

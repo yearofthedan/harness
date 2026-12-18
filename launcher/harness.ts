@@ -8,7 +8,7 @@ import { admit, revoke } from './clients.ts';
 import type { CheckedEnvironment, Command, Environment } from './environment.ts';
 import { corepackCache, type Forward, gateway, pnpmCache, pnpmStore, portOffset, type Runtime, toolsVolume } from './runtime.ts';
 import { type Run, text } from './shell.ts';
-import { writeAnswer } from './watch.ts';
+import { requestOutput, shipRequests, type ShipRequest, writeAnswer } from './requests.ts';
 
 export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
 export type Plugin = 'ponytail' | 'snippets';
@@ -59,8 +59,8 @@ export type Ship = {
 };
 
 export type Worker = {
-  id: string; state: string; stuck?: string; ships: Ship[]; age?: string; base: string; tools: Tools; toolHistory: Tools[];
-  oldImage: boolean; oomKilled: boolean; links: string[];
+  id: string; repo: string; state: string; stuck?: string; ships: Ship[]; requests: ShipRequest[]; age?: string; base: string;
+  tools: Tools; toolHistory: Tools[]; oldImage: boolean; oomKilled: boolean; links: string[];
 };
 
 const link = ({ host }: Forward) => `http://127.0.0.1:${host}`;
@@ -276,7 +276,8 @@ export const harness = (setup: Setup) => {
       const state = record.state === 'stuck' ? 'stuck'
         : container === undefined ? 'missing' : container.state === 'exited' ? 'stopped' : container.state;
       return {
-        id, state, stuck: record.stuck, ships: shipLog(runDir(repo, change)), age: container?.age, base: record.base,
+        id, repo, state, stuck: record.stuck, ships: shipLog(runDir(repo, change)), requests: shipRequests(runDir(repo, change)),
+        age: container?.age, base: record.base,
         tools: record.tools, toolHistory: record.toolHistory, oldImage: record.layer !== setup.layer,
         oomKilled: container?.oomKilled === true, links: (record.ports ?? []).map(link),
       };
@@ -628,6 +629,10 @@ export const harness = (setup: Setup) => {
     },
 
     workers,
+
+    requestOutput(id: string, n: number): string | undefined {
+      return requestOutput(load(id).dir, n);
+    },
 
     sessions(id: string): string[] {
       const dir = sessionTree(id);

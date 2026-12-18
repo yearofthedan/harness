@@ -17,7 +17,8 @@ import { brokerPort, gatewayControl, type Host } from './gateway.ts';
 import { confined, docker, dockerProblem, gateway, network } from './runtime.ts';
 import { carried, yaml } from './settings.ts';
 import { run, text } from './shell.ts';
-import { heartbeatSeconds, shipping, watchControl, watcher } from './watch.ts';
+import { autoShipRepos, setAutoShip, shipping } from './auto-ship.ts';
+import { heartbeatSeconds, watchControl, watcher } from './watch.ts';
 
 const usage = `usage: harness <command> [arguments] [options]
 
@@ -425,10 +426,13 @@ try {
         token,
         port,
         workers: () => h.workers(),
-        gateway: () => control.status(),
+        gateway: async () => [...await control.status(), watches.status()],
         sessions: (change) => h.sessions(change),
         transcript: (change, session) => h.transcript(change, session),
         activities: () => activities(home),
+        autoShip: () => autoShipRepos(home),
+        setAutoShip: (repo, on) => setAutoShip(home, repo, on),
+        requestOutput: (change, n) => h.requestOutput(change, n),
         alive: (pid) => {
           try {
             process.kill(pid, 0);
