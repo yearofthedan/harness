@@ -113,6 +113,7 @@ const localRuntime = (root: string): LocalRuntime => {
       mounts.set(container, given);
     },
     startRunner(container, image) {
+      if (containers.has(container)) throw new Error(`Conflict. The container name "/${container}" is already in use`);
       create(container);
       images.set(container, image);
     },
@@ -651,6 +652,53 @@ describe('a request from the worker', () => {
     send('', join(home, 'runs/repo/a'), 1, true, false);
     assert.equal(h.ship('a', { request: 1 }), true);
     assert.equal(runtime.containers.size, 0);
+  });
+
+  it('replaces a verify container an earlier attempt left behind', () => {
+    const { h, remote, commit, work, home, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    runtime.startRunner('harness-verify-repo-a', 'left-behind', []);
+    send(work('a'), join(home, 'runs/repo/a'), 1);
+    assert.equal(h.ship('a', { request: 1 }), true);
+    assert.equal(answered(home, 1).result, 'shipped');
+    assert.equal(runtime.containers.has('harness-verify-repo-a'), false);
+  });
+
+  it('answers an attempt that throws as a failure, and a second one leaves the worker stuck', () => {
+    const { h, remote, commit, work, home, environment } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    environment.refusal = 'devcontainer.json sets runArgs';
+    send(work('a'), join(home, 'runs/repo/a'), 1);
+    assert.equal(h.ship('a', { request: 1 }), false);
+    assert.deepEqual(answered(home, 1), { result: 'failed', reason: 'devcontainer.json sets runArgs\nthe change rebased onto main is in '
+      + `${join(home, 'runs/repo/a/candidate.bundle')}` });
+    send(work('a'), join(home, 'runs/repo/a'), 2);
+    assert.equal(h.ship('a', { request: 2 }), false);
+    assert.equal(answered(home, 2).result, 'stuck');
+  });
+
+  it('leaves a request unanswered while another ship of the change runs', () => {
+    const { h, remote, commit, work, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    const dir = join(home, 'runs/repo/a');
+    writeFileSync(join(dir, 'ship.lock'), `${process.pid}\n`);
+    send(work('a'), dir, 1);
+    assert.throws(() => h.ship('a', { request: 1 }), new RegExp(`repo/a is being shipped already, by pid ${process.pid}`));
+    assert.equal(existsSync(join(dir, 'in', '1.json')), false);
+  });
+
+  it('takes over a ship lock whose process has ended', () => {
+    const { h, remote, commit, work, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    commit('a', 'two\n');
+    const dir = join(home, 'runs/repo/a');
+    writeFileSync(join(dir, 'ship.lock'), '2147483646\n');
+    send(work('a'), dir, 1);
+    assert.equal(h.ship('a', { request: 1 }), true);
+    assert.equal(existsSync(join(dir, 'ship.lock')), false);
   });
 
   it('keeps the worker when a done request fails its check', () => {

@@ -4,6 +4,7 @@ import { afterFailure, afterShip, leaseFor, retriesRefusedPush, type Ship } from
 import { writeAnswer } from '../requests.ts';
 import { corepackCache, pnpmCache, pnpmStore } from '../runtime.ts';
 import { load } from './load.ts';
+import { holdingShipLock } from './ship-lock.ts';
 import { environmentAt, type Setup, scratch, step } from './setup.ts';
 import { agentFiles, argv, pack, shown } from './worker-container.ts';
 
@@ -43,6 +44,7 @@ const passes = (setup: Setup, id: string, checkout: string, commit: string, repo
   const runner = `harness-verify-${id.replace('/', '-')}`;
   try {
     const environment = environmentAt(setup, checkout, commit, repo);
+    runtime.remove(runner);
     runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
     runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
     return environment.postCreate.every((command) => {
@@ -57,7 +59,7 @@ const passes = (setup: Setup, id: string, checkout: string, commit: string, repo
 const log = (setup: Setup, attempt: Attempt, ship: Omit<Ship, 'at' | 'head' | 'target'>) =>
   setup.runs.logShip(attempt.changeId, { at: new Date().toISOString(), head: attempt.head, target: attempt.target, ...ship });
 
-const failed = (setup: Setup, attempt: Attempt, failures: number, reason: string, conflict: boolean): Outcome => {
+const failed = (setup: Setup, attempt: Pick<Attempt, 'id' | 'record' | 'save'>, failures: number, reason: string, conflict: boolean): Outcome => {
   const next = afterFailure(attempt.record, failures, reason, conflict);
   attempt.save(next);
   if (next.state === 'stuck') {
@@ -171,6 +173,17 @@ export const retire = (setup: Setup, id: string) => {
 
 const shippedOrNothing = (outcome: Outcome) => outcome.result === 'shipped' || outcome.result === 'nothing';
 
+// An attempt that throws is answered `failed` like a failed check, so the worker hears why instead of waiting, and
+// repeated errors leave it stuck.
+const shipHeadOrFail = (setup: Setup, id: string, head: string, branch?: string): Outcome => {
+  try {
+    return shipHead(setup, id, head, branch);
+  } catch (error) {
+    const loaded = load(setup, id);
+    return failed(setup, { ...loaded, id }, loaded.record.failures ?? 0, error instanceof Error ? error.message : String(error), false);
+  }
+};
+
 const shipRequest = (setup: Setup, id: string, n: number, branch?: string): boolean => {
   let asked: { head: string; done: boolean };
   try {
@@ -180,7 +193,7 @@ const shipRequest = (setup: Setup, id: string, n: number, branch?: string): bool
     answer(setup, id, n, { result: 'failed', reason });
     throw error;
   }
-  const outcome: Outcome = asked.head === '' ? { result: 'nothing', main: '' } : shipHead(setup, id, asked.head, branch);
+  const outcome: Outcome = asked.head === '' ? { result: 'nothing', main: '' } : shipHeadOrFail(setup, id, asked.head, branch);
   if (asked.done && shippedOrNothing(outcome)) {
     answer(setup, id, n, { ...outcome, result: 'done' });
     retire(setup, id);
@@ -192,8 +205,10 @@ const shipRequest = (setup: Setup, id: string, n: number, branch?: string): bool
 
 export const ship = (setup: Setup, given: string, options: { branch?: string; request?: number } = {}): boolean => {
   checkBranch(setup, options.branch);
-  const { record } = load(setup, given);
+  const { record, dir } = load(setup, given);
   const id = `${record.repo}/${record.change}`;
-  if (options.request === undefined) return shippedOrNothing(shipHead(setup, id, exportHead(setup, id), options.branch));
-  return shipRequest(setup, id, options.request, options.branch);
+  return holdingShipLock(dir, id, () => {
+    if (options.request === undefined) return shippedOrNothing(shipHead(setup, id, exportHead(setup, id), options.branch));
+    return shipRequest(setup, id, options.request, options.branch);
+  });
 };

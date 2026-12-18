@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { writeAnswer } from './requests.ts';
-import { watchControl, watcher } from './watch.ts';
+import { watcher } from './watch.ts';
 
 const setup = (repos = 'warp\n') => {
   const home = mkdtempSync(join(tmpdir(), 'harness-watch-'));
@@ -14,17 +14,18 @@ const setup = (repos = 'warp\n') => {
   const said: string[] = [];
   const fetched: string[] = [];
   const answers = new Map<string, Record<string, unknown>>();
-  let finish = () => {};
+  let finish = (_answered: boolean) => {};
+  const clock = { now: 120_000 };
   const w = watcher({
     home,
     ship: (id, n) => {
       shipped.push(`${id} ${n}`);
       return {
         done: new Promise<number>((resolve) => {
-          finish = () => {
+          finish = (answered) => {
             const [repo = '', change = ''] = id.split('/');
-            writeAnswer(join(home, 'runs', repo, change, 'in'), n, answers.get(`${id} ${n}`) ?? { result: 'shipped', commit: 'abcdef12' });
-            resolve(0);
+            if (answered) writeAnswer(join(home, 'runs', repo, change, 'in'), n, answers.get(`${id} ${n}`) ?? { result: 'shipped', commit: 'abcdef12' });
+            resolve(answered ? 0 : 1);
           };
         }),
       };
@@ -32,7 +33,7 @@ const setup = (repos = 'warp\n') => {
     fetch: (repo) => fetched.push(repo),
     notify: (text) => notified.push(text),
     say: (line) => said.push(line),
-    now: () => 120_000,
+    now: () => clock.now,
   });
   const run = (repo: string, change: string) => {
     const dir = join(home, 'runs', repo, change);
@@ -46,7 +47,7 @@ const setup = (repos = 'warp\n') => {
     writeFileSync(file, '{"done":false}');
     utimesSync(file, at, at);
   };
-  return { home, w, shipped, notified, said, fetched, answers, run, request, finish: () => finish() };
+  return { home, w, shipped, notified, said, fetched, answers, run, request, clock, finish: (answered = true) => finish(answered) };
 };
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -105,28 +106,21 @@ describe('watcher', () => {
   });
 });
 
-describe('watchControl', () => {
-  it('starts the watcher once, records its pid, and stops it', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'harness-watch-'));
-    const live = new Set<number>();
-    const said: string[] = [];
-    const control = watchControl(home, {
-      spawnWatcher: () => {
-        live.add(42);
-        return 42;
-      },
-      isWatcher: (pid) => live.has(pid),
-      stop: async (pid) => {
-        live.delete(pid);
-      },
-    }, (line) => said.push(line));
-    assert.equal(control.status(), 'watcher not running');
-    control.up();
-    control.up(true);
-    assert.equal(readFileSync(join(home, 'watch.pid'), 'utf8'), '42\n');
-    assert.match(control.status(), /^watcher running, pid 42, .*ships the repos .*auto-ship lists, and it lists none$/);
-    await control.down();
-    assert.equal(control.status(), 'watcher not running');
-    assert.equal(said.filter((line) => line.startsWith('watcher running')).length, 1);
+describe('a request that ends without an answer', () => {
+  it('waits a minute before the watcher tries it again', async () => {
+    const { w, run, request, shipped, said, clock, finish } = setup();
+    request(run('warp', 'a'), 1, 100);
+    w.pass();
+    finish(false);
+    await settle();
+    await settle();
+    assert.match(said.at(-1) ?? '', /^warp\/a request 1 ended without an answer; .* tries it again in a minute\.$/);
+    w.pass();
+    clock.now += 59_000;
+    w.pass();
+    assert.deepEqual(shipped, ['warp/a 1']);
+    clock.now += 1_000;
+    w.pass();
+    assert.deepEqual(shipped, ['warp/a 1', 'warp/a 1']);
   });
 });

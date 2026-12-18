@@ -204,14 +204,20 @@ records its pid in `~/.harness/watch.pid` and logs to `~/.harness/watch.log`:
 - `gateway status` reports it;
 - `gateway down` stops it once the attempt in progress ends.
 
+`harness watch` runs it in the foreground instead, and refuses while the background watcher runs.
+
 Every 10 seconds the watcher rewrites `in/watching` for each worker of a listed repo, and picks up requests that have no
 answer yet. It runs one `harness ship <change> --request <n>` at a time per repo, for the request that came first, and
 writes what it prints to `in/<n>.log`. When a worker has sent several, the newest carries the others' commits, and they
 are answered `carried`. Every minute it fetches each listed repo's mirror, so a worker's `origin` stays close to `main`.
-When an attempt leaves a worker `stuck`, it posts a macOS notification.
+When an attempt leaves a worker `stuck`, it posts a macOS notification. A ship that ends without writing an answer is
+tried again a minute later.
 
 `ship --request <n>` reads only regular files from `out/`, checks the bundle against the mirror, and answers `shipped`,
-`failed` or `stuck` in `in/<n>.json`. A request with `"done": true` ends the worker once its commits are on `main`, and
+`failed` or `stuck` in `in/<n>.json`. An attempt that stops on an error is answered `failed` and counts towards
+`stuck` like a failed check. One `ship` runs per change at a time: it holds `ship.lock` in
+`~/.harness/runs/<repo>/<change>/`, and a second `ship` leaves its request unanswered, so the watcher tries it again a
+minute later. A request with `"done": true` ends the worker once its commits are on `main`, and
 its bundle may be left out when there is nothing more to ship. It answers `done`, keeps the worker's lessons, sessions
 and `implement` notes as `agent.tar` and its `log.jsonl` in `~/.harness/history/<repo>/<change>/`, then removes the
 worker, its token and its run.

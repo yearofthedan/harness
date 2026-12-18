@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { autoShipRepos, shipping } from './auto-ship.ts';
+import { autoShipRepos } from './auto-ship.ts';
 import { writeAnswer } from './requests.ts';
 
 type Attempt = { done: Promise<number> };
@@ -16,6 +16,7 @@ type WatchSetup = {
 
 export const heartbeatSeconds = 10;
 const fetchEveryMs = 60_000;
+const retryUnansweredAfterMs = 60_000;
 
 type Answer = { result?: string; reason?: string; commit?: string };
 type WaitingRequest = { change: string; dir: string; n: number; sentAt: number };
@@ -44,11 +45,9 @@ const carryToNewest = (change: string, dir: string): WaitingRequest | undefined 
 const sentFirst = (requests: (WaitingRequest | undefined)[]): WaitingRequest | undefined =>
   requests.filter((request) => request !== undefined).sort((a, b) => a.sentAt - b.sentAt)[0];
 
-const answerOf = (dir: string, n: number, log: string): Answer => {
+const answerOf = (dir: string, n: number): Answer | undefined => {
   const answer = join(dir, 'in', `${n}.json`);
-  return existsSync(answer)
-    ? JSON.parse(readFileSync(answer, 'utf8'))
-    : { result: 'failed', reason: `ship ended without an answer; its output is in ${log}` };
+  return existsSync(answer) ? JSON.parse(readFileSync(answer, 'utf8')) : undefined;
 };
 
 const answerLine = (id: string, n: number, { result, commit, reason }: Answer) =>
@@ -71,18 +70,41 @@ const fetchMirror = ({ fetch, say }: WatchSetup, repo: string) => {
   }
 };
 
-const shipAndReport = ({ ship, say, notify }: WatchSetup, repo: string, { change, dir, n }: WaitingRequest): Promise<void> => {
+const requestKey = (repo: string, { change, n }: WaitingRequest) => `${repo}/${change}#${n}`;
+
+type Ended = 'answered' | 'unanswered';
+
+const shipAndReport = ({ ship, say, notify }: WatchSetup, repo: string, { change, dir, n }: WaitingRequest): Promise<Ended> => {
   const id = `${repo}/${change}`;
   say(`${id} request ${n}`);
   const log = join(dir, 'in', `${n}.log`);
   rmSync(log, { force: true });
   return ship(id, n, log).done.then(() => {
-    const answer = answerOf(dir, n, log);
+    const answer = answerOf(dir, n);
+    if (answer === undefined) {
+      say(`${id} request ${n} ended without an answer; ship's output is in ${log}, and the watcher tries it again in a minute.`);
+      return 'unanswered';
+    }
     say(answerLine(id, n, answer));
     if (answer.result === 'stuck') notify(`${id} is stuck: ${answer.reason ?? ''}`);
-  }, (error: unknown) => {
+    return 'answered';
+  }, (error: unknown): Ended => {
     say(`${id} request ${n}: ${errorText(error)}`);
+    return 'unanswered';
   });
+};
+
+// A request that ended without an answer waits a minute before its next try, so a ship that keeps failing to start
+// doesn't rerun every 10-second pass.
+const unansweredRetries = (now: () => number) => {
+  const retryAt = new Map<string, number>();
+  return {
+    due: (key: string) => now() >= (retryAt.get(key) ?? 0),
+    ended(key: string, ended: Ended) {
+      if (ended === 'answered') retryAt.delete(key);
+      else retryAt.set(key, now() + retryUnansweredAfterMs);
+    },
+  };
 };
 
 export const watcher = (setup: WatchSetup) => {
@@ -90,6 +112,9 @@ export const watcher = (setup: WatchSetup) => {
   const now = setup.now ?? Date.now;
   const busy = new Map<string, Promise<void>>();
   const fetched = new Map<string, number>();
+  const retries = unansweredRetries(now);
+  const due = (repo: string, request: WaitingRequest | undefined) =>
+    request !== undefined && retries.due(requestKey(repo, request)) ? request : undefined;
 
   const fetchWhenDue = (repo: string) => {
     if (now() - (fetched.get(repo) ?? 0) < fetchEveryMs) return;
@@ -103,8 +128,10 @@ export const watcher = (setup: WatchSetup) => {
       markWatched(home, repo, changes, now());
       if (busy.has(repo)) continue;
       fetchWhenDue(repo);
-      const next = sentFirst(changes.map((change) => carryToNewest(change, join(home, 'runs', repo, change))));
-      if (next) busy.set(repo, shipAndReport(setup, repo, next).finally(() => busy.delete(repo)));
+      const next = sentFirst(changes.map((change) => due(repo, carryToNewest(change, join(home, 'runs', repo, change)))));
+      if (next === undefined) continue;
+      busy.set(repo, shipAndReport(setup, repo, next).then((ended) => retries.ended(requestKey(repo, next), ended))
+        .finally(() => busy.delete(repo)));
     }
   };
 
@@ -113,55 +140,6 @@ export const watcher = (setup: WatchSetup) => {
     busy: () => [...busy.keys()],
     async stop() {
       await Promise.all(busy.values());
-    },
-  };
-};
-
-export type WatchHost = {
-  spawnWatcher(log: string): number;
-  isWatcher(pid: number): boolean;
-  stop(pid: number): Promise<void>;
-};
-
-export const watchControl = (home: string, host: WatchHost, say: (line: string) => void) => {
-  const pidFile = join(home, 'watch.pid');
-  const log = join(home, 'watch.log');
-
-  const running = (): number | undefined => {
-    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : undefined;
-    return pid && host.isWatcher(pid) ? pid : undefined;
-  };
-
-  return {
-    running,
-
-    up(quiet = false) {
-      const pid = running();
-      if (pid !== undefined) {
-        if (!quiet) say(`watcher already running, pid ${pid}`);
-        return;
-      }
-      mkdirSync(home, { recursive: true });
-      const started = host.spawnWatcher(log);
-      writeFileSync(pidFile, `${started}\n`);
-      say(`watcher running, pid ${started}, log ${log}; it ${shipping(home)}`);
-    },
-
-    async down() {
-      const pid = running();
-      if (pid === undefined) {
-        say('watcher was not running');
-      } else {
-        say(`stopping watcher pid ${pid}; it first lets an attempt in progress end`);
-        await host.stop(pid);
-        say('watcher stopped');
-      }
-      rmSync(pidFile, { force: true });
-    },
-
-    status(): string {
-      const pid = running();
-      return pid === undefined ? 'watcher not running' : `watcher running, pid ${pid}, log ${log}; it ${shipping(home)}`;
     },
   };
 };

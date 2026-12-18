@@ -26,7 +26,8 @@ import { confined, docker, gateway, network } from './runtime.ts';
 import { carried, yaml } from './settings.ts';
 import { commands } from './shell.ts';
 import { autoShipRepos, setAutoShip, shipping } from './auto-ship.ts';
-import { heartbeatSeconds, watchControl, watcher } from './watch.ts';
+import { heartbeatSeconds, watcher } from './watch.ts';
+import { watchControl } from './watcher-control.ts';
 
 const { run, read } = commands;
 
@@ -311,6 +312,8 @@ try {
       break;
     }
     case 'watch': {
+      if (id !== '') throw new Error('harness watch takes no change: it ships requests from every change of the repos in ~/.harness/auto-ship');
+      watches.refuseSecond(process.pid);
       const watching = watcher({
         home,
         ship: (change, n, log) => {
