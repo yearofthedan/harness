@@ -1,0 +1,4 @@
+#!/bin/sh
+# help: Run warp, at the version pinned here, against warp.yaml; arguments go to warp.
+set -eu
+exec npx --yes @yearofthedan/warp@0.11.1 "$@"

@@ -1,0 +1,83 @@
+tsconfig: harness/tsconfig.json
+root:
+  description: 'Agent skills and plugins, and the harness that runs each agent change in its own container'
+  ruleset: [warp:boundaries, warp:cohesion, warp:coupling]
+  modules:
+    launcher:
+      description: 'The host-side harness command: starts, ships and discards workers, and runs the broker, gateway and dashboard'
+      dir: harness/launcher
+      modules:
+        shell:
+          description: 'Running a host command and reading its output'
+          files: shell.ts
+          dependencies: ['node:child_process']
+          exposes: all
+        prompt:
+          description: 'Asking a yes-or-no question on the terminal'
+          files: prompt.ts
+          dependencies: ['node:fs']
+          exposes: all
+        images:
+          description: 'Naming each harness image by a hash of its folder, so a changed folder means a new image'
+          files: images.ts
+          dependencies: ['node:crypto', 'node:fs', 'node:path']
+          exposes: all
+        runtime:
+          description: 'The containers, networks and volumes the harness runs on, and the docker commands behind them'
+          files: runtime.ts
+          dependencies: [images, shell]
+          exposes: all
+        environment:
+          description: "Reading a repo's devcontainer.json into the environment its workers are built from"
+          files: environment.ts
+          dependencies: [images, runtime, shell, 'node:fs', 'node:path']
+          exposes: all
+        clients:
+          description: "The gateway's list of worker tokens: admitting and revoking one"
+          files: clients.ts
+          dependencies: ['node:crypto', 'node:fs', 'node:path']
+          exposes: all
+        settings:
+          description: "Picking the user's omp settings that carry into a worker, written as YAML"
+          files: settings.ts
+          exposes: all
+        activity:
+          description: 'A record of each harness command as it runs, for the dashboard'
+          files: activity.ts
+          dependencies: ['node:fs', 'node:path']
+          exposes: all
+        workers:
+          description: "A worker's life: start, attach, refresh, ship and discard, with its run record and ship log"
+          files: harness.ts
+          dependencies: [clients, environment, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
+          exposes: all
+        gateway:
+          description: 'Starting, stopping and checking the host broker and the gateway container'
+          files: gateway.ts
+          dependencies: [images, runtime, workers, 'node:fs', 'node:path']
+          exposes: all
+        doctor:
+          description: 'Checking the host has what the harness needs, from probes the CLI passes in'
+          files: doctor.ts
+          dependencies: [environment, gateway, workers]
+          exposes: all
+        dashboard:
+          description: 'The local web page of workers and recent commands; its buttons run harness commands'
+          files: dashboard.ts
+          dependencies: [activity, workers, 'node:crypto']
+          exposes: all
+        cli:
+          description: 'Parses the arguments and wires every part to the host'
+          files: cli.ts
+          dependencies: [activity, dashboard, doctor, environment, gateway, images, prompt, runtime, settings, shell, workers,
+            'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:net', 'node:os', 'node:path', 'node:util']
+          ruleset: [warp:wiring]
+      test:
+        modules:
+          tests:
+            description: 'Tests for each launcher module'
+            files: '*.test.ts'
+            of: [self]
+            dependencies: ['node:assert', 'node:child_process', 'node:fs', 'node:os', 'node:path', 'node:test']
+  test:
+    ruleset: [warp:test]
