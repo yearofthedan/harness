@@ -4,7 +4,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { admitted } from './clients.ts';
+import { workerTokensFile } from './adapters/worker-tokens.ts';
+import { hostGit } from './adapters/git.ts';
+import { runFiles } from './adapters/runs.ts';
 import { harness, type Identity } from './harness.ts';
 import type { Command } from './environment.ts';
 import type { Forward } from './domain/run.ts';
@@ -132,6 +134,7 @@ const localRuntime = (root: string): LocalRuntime => {
       killed.delete(container);
     },
     exec: inside,
+    output: (container, argv) => text(inside(container, argv)),
     stream(container, argv) {
       if (argv[0] === 'sh') ran.push([container, ...argv]);
       inside(container, argv);
@@ -202,7 +205,9 @@ const machine = (answers: boolean[] = []) => {
     settings: () => 'theme:\n  dark: titanium\n',
     identity: () => author.current,
     runtime,
-    home,
+    git: hostGit(run, home),
+    tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
+    runs: runFiles(home),
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
     workerImage: 'worker',
     proxyImage: 'proxy',
@@ -228,7 +233,7 @@ describe('start', () => {
     assert.equal(git(work('b'), 'branch', '--show-current'), 'b');
     assert.equal(git(work('a'), 'rev-parse', 'HEAD'), git(work('b'), 'rev-parse', 'HEAD'));
     assert.equal(git(work('a'), 'remote', 'get-url', 'origin'), '/mirror');
-    assert.deepEqual(admitted(clients), ['harness-repo-a', 'harness-repo-b']);
+    assert.deepEqual(workerTokensFile(clients).admitted(), ['harness-repo-a', 'harness-repo-b']);
   });
 
   it("mounts only the repo's own mirror, read-only, at /mirror", () => {
@@ -390,7 +395,7 @@ describe('discard', () => {
     const { h, remote, home, runtime, clients } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     h.discard('a');
-    assert.deepEqual(admitted(clients), []);
+    assert.deepEqual(workerTokensFile(clients).admitted(), []);
     assert.equal(runtime.containers.size, 0);
     assert.equal(existsSync(join(home, 'runs/repo/a')), false);
     assert.deepEqual(h.list(), []);
@@ -401,7 +406,7 @@ describe('discard', () => {
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
     h.discard('a');
-    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    assert.deepEqual(workerTokensFile(clients).admitted(), ['harness-repo-a']);
     assert.equal(runtime.containers.size, 1);
   });
 
@@ -449,7 +454,7 @@ describe('ship', () => {
     assert.equal(h.ship('a'), true);
     assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
     assert.ok(runtime.containers.has('harness-repo-a'));
-    assert.deepEqual(admitted(clients), ['harness-repo-a']);
+    assert.deepEqual(workerTokensFile(clients).admitted(), ['harness-repo-a']);
     const [entry] = ships(home);
     assert.equal(entry.result, 'shipped');
     assert.equal(entry.target, 'main');
@@ -631,7 +636,7 @@ describe('a request from the worker', () => {
     assert.equal(h.ship('a', { request: 1 }), true);
     assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
     assert.equal(runtime.containers.size, 0);
-    assert.deepEqual(admitted(clients), []);
+    assert.deepEqual(workerTokensFile(clients).admitted(), []);
     assert.equal(existsSync(join(home, 'runs/repo/a')), false);
     const history = join(home, 'history/repo/a');
     assert.match(readFileSync(join(history, 'log.jsonl'), 'utf8'), /"result":"shipped"/);

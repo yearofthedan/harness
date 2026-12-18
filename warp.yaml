@@ -16,6 +16,16 @@ root:
           test:
             modules:
               tests: { files: '*.test.ts', of: [self], dependencies: ['node:assert', 'node:test'] }
+        ports:
+          description: "What a worker's life needs from the host: its git, the files each run keeps and the gateway's worker tokens"
+          dir: ports
+          dependencies: [domain]
+          exposes: all
+        adapters:
+          description: "The host's side of each port: git through the command line, and run files and worker tokens under the harness home"
+          dir: adapters
+          dependencies: [domain, ports, shell, 'node:crypto', 'node:fs', 'node:path']
+          exposes: all
         shell:
           description: 'Running a host command and reading its output'
           files: shell.ts
@@ -41,11 +51,6 @@ root:
           files: environment.ts
           dependencies: [images, runtime, shell, 'node:fs', 'node:path']
           exposes: all
-        clients:
-          description: "The gateway's list of worker tokens: admitting and revoking one"
-          files: clients.ts
-          dependencies: ['node:crypto', 'node:fs', 'node:path']
-          exposes: all
         settings:
           description: "Picking the user's omp settings that carry into a worker, written as YAML"
           files: settings.ts
@@ -68,7 +73,7 @@ root:
         workers:
           description: "A worker's life: start, attach, refresh, ship and discard"
           files: harness.ts
-          dependencies: [clients, domain, environment, requests, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
+          dependencies: [domain, environment, ports, requests, runtime, shell, 'node:crypto', 'node:fs', 'node:os', 'node:path']
           exposes: all
         gateway:
           description: 'Starting, stopping and checking the host broker and the gateway container'
@@ -93,7 +98,7 @@ root:
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
-          dependencies: [activity, autoShip, dashboard, doctor, domain, environment, gateway, images, prompt, runtime, settings, shell, watch, workers,
+          dependencies: [activity, adapters, autoShip, dashboard, doctor, domain, environment, gateway, images, prompt, runtime, settings, shell, watch, workers,
             'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:net', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
       test:

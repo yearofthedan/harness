@@ -6,6 +6,9 @@ import { connect } from 'node:net';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { workerTokensFile } from './adapters/worker-tokens.ts';
+import { hostGit } from './adapters/git.ts';
+import { runFiles } from './adapters/runs.ts';
 import { harness, type Identity, missingIdentityFix, type Plugin } from './harness.ts';
 import { repoSource } from './domain/change.ts';
 import type { Tools } from './domain/run.ts';
@@ -148,7 +151,9 @@ const h = harness({
   tools,
   archive: (plugin, ref) => run('git', ['-C', mirror(plugin), 'archive', '--format=tar', ref, ...sources[plugin].paths]),
   runtime: docker(run),
-  home,
+  git: hostGit(run, home),
+  tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
+  runs: runFiles(home),
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
   settings: workerSettings,
   identity: hostIdentity,

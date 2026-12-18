@@ -35,6 +35,7 @@ export type Runtime = {
   startRunner(container: string, image: string, mounts: string[]): void;
   start(container: string): void;
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
+  output(container: string, argv: string[]): string;
   stream(container: string, argv: string[]): void;
   passes(container: string, argv: string[]): boolean;
   attach(container: string): void;
@@ -166,6 +167,9 @@ export const docker = (run: Run): Runtime => ({
   },
   exec(container, argv, input) {
     return run('docker', ['exec', ...(input === undefined ? [] : ['-i']), container, ...argv], { input });
+  },
+  output(container, argv) {
+    return text(run('docker', ['exec', container, ...argv]));
   },
   stream(container, argv) {
     run('docker', ['exec', container, ...argv], { terminal: true });

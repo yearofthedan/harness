@@ -2,7 +2,9 @@ import { basename } from 'node:path';
 
 const name = /^[a-z0-9][a-z0-9._-]*$/;
 
-export const parseChangeId = (id: string): { repo: string; change: string } => {
+export type ChangeId = { repo: string; change: string };
+
+export const parseChangeId = (id: string): ChangeId => {
   const [repo = '', change = '', ...rest] = id.split('/');
   if (!name.test(repo) || !name.test(change) || rest.length > 0) {
     throw new Error(`${id} is not a change: write <repo>/<change>, lowercase letters, digits, dots and dashes`);
