@@ -2,10 +2,12 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
-import { homedir, tmpdir, userInfo } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { brokerHost } from './adapters/broker-host.ts';
+import { alive } from './adapters/processes.ts';
+import { watcherHost } from './adapters/watcher-host.ts';
 import { workerTokensFile } from './adapters/worker-tokens.ts';
 import { hostGit } from './adapters/git.ts';
 import { runFiles } from './adapters/runs.ts';
@@ -18,7 +20,7 @@ import { doctor, type Probes } from './doctor.ts';
 import { devcontainerCli, environments } from './environment.ts';
 import { image } from './images.ts';
 import { confirm } from './prompt.ts';
-import { brokerPort, gatewayControl, type Host } from './gateway.ts';
+import { gatewayControl } from './gateway.ts';
 import { dockerProblem } from './docker-probe.ts';
 import { confined, docker, gateway, network } from './runtime.ts';
 import { carried, yaml } from './settings.ts';
@@ -166,69 +168,10 @@ const h = harness({
   say,
 });
 
-const listening = (port: number) => new Promise<boolean>((resolve) => {
-  const socket = connect({ host: '127.0.0.1', port, timeout: 1000 });
-  const done = (open: boolean) => {
-    socket.destroy();
-    resolve(open);
-  };
-  socket.on('connect', () => done(true)).on('error', () => done(false)).on('timeout', () => done(false));
-});
-
-const host: Host = {
-  spawnBroker: (log) => {
-    run('omp', ['--version'], { quiet: true });
-    const out = openSync(log, 'a');
-    const child = spawn('omp', ['auth-broker', 'serve'], { detached: true, stdio: ['ignore', out, out] });
-    closeSync(out);
-    child.unref();
-    if (child.pid === undefined) throw new Error('omp auth-broker serve did not start');
-    return child.pid;
-  },
-  isBroker: (pid) => {
-    try {
-      return text(run('ps', ['-p', String(pid), '-o', 'command='], { quiet: true })).includes('auth-broker');
-    } catch {
-      return false;
-    }
-  },
-  stopBroker: async (pid) => {
-    process.kill(pid, 'SIGTERM');
-    const alive = () => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    for (let waited = 0; alive() && waited < 130_000; waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
-    if (alive()) throw new Error(`broker pid ${pid} still running after 130 seconds`);
-  },
-  listening,
-  holder: (port) => {
-    try {
-      const pid = Number(text(run('lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { quiet: true })).split('\n')[0]);
-      return pid > 0 ? pid : undefined;
-    } catch {
-      return undefined;
-    }
-  },
-  brokerHealthy: async () => {
-    try {
-      return (await fetch(`http://127.0.0.1:${brokerPort}/v1/healthz`, { signal: AbortSignal.timeout(1000) })).ok;
-    } catch {
-      return false;
-    }
-  },
-  brokerToken: () => text(run('omp', ['auth-broker', 'token'])),
-  user: `${userInfo().uid}:${userInfo().gid}`,
-};
-
 const control = gatewayControl({
   home,
   runtime: docker(run),
-  host,
+  host: brokerHost(run),
   versions: () => ({ omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp), bun: npmVersion('bun', wanted.bun) }),
   hostName: process.env.HARNESS_HOST ?? 'host.lima.internal',
   worker: workerImage,
@@ -237,35 +180,7 @@ const control = gatewayControl({
   say,
 });
 
-const watches = watchControl(home, {
-  spawnWatcher: (log) => {
-    const out = openSync(log, 'a');
-    const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), 'watch'], { detached: true, stdio: ['ignore', out, out] });
-    closeSync(out);
-    child.unref();
-    if (child.pid === undefined) throw new Error('harness watch did not start');
-    return child.pid;
-  },
-  isWatcher: (pid) => {
-    try {
-      return text(run('ps', ['-p', String(pid), '-o', 'command='], { quiet: true })).includes('cli.ts watch');
-    } catch {
-      return false;
-    }
-  },
-  stop: async (pid) => {
-    process.kill(pid, 'SIGTERM');
-    const alive = () => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    while (alive()) await new Promise((resolve) => setTimeout(resolve, 1000));
-  },
-}, say);
+const watches = watchControl(home, watcherHost(run, join(import.meta.dirname, 'cli.ts')), say);
 
 const probeScript = `
 const reach = async (url) => {
@@ -441,14 +356,7 @@ try {
         autoShip: () => autoShipRepos(home),
         setAutoShip: (repo, on) => setAutoShip(home, repo, on),
         requestOutput: (change, n) => h.requestOutput(change, n),
-        alive: (pid) => {
-          try {
-            process.kill(pid, 0);
-            return true;
-          } catch {
-            return false;
-          }
-        },
+        alive,
         spawn: (argv, output) => {
           const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), ...argv], { stdio: ['ignore', 'pipe', 'pipe'] });
           child.stdout.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));

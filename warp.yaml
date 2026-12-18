@@ -22,9 +22,9 @@ root:
           dependencies: [domain]
           exposes: all
         adapters:
-          description: "The host's side of each port: git through the command line, and run files and worker tokens under the harness home"
+          description: "The host's side of each port: git through the command line, run files and worker tokens under the harness home, and starting, finding and stopping the broker and watcher processes"
           dir: adapters
-          dependencies: [domain, ports, shell, 'node:crypto', 'node:fs', 'node:path']
+          dependencies: [domain, gateway, ports, shell, watch, 'node:child_process', 'node:crypto', 'node:fs', 'node:net', 'node:os', 'node:path']
           exposes: all
         shell:
           description: 'Running a host command and reading its output'
@@ -116,7 +116,7 @@ root:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
           dependencies: [activity, adapters, app, autoShip, dashboard, doctor, dockerProbe, domain, environment, gateway, images, prompt, runtime, settings, shell, watch,
-            'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:net', 'node:os', 'node:path', 'node:util']
+            'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
       test:
         modules:
