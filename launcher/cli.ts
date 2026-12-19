@@ -11,6 +11,7 @@ import { watcherHost } from './adapters/processes/watcher-host.ts';
 import { workerTokensFile } from './adapters/files/worker-tokens.ts';
 import { hostGit } from './adapters/git/git.ts';
 import { runFiles } from './adapters/files/runs.ts';
+import { scratchFolders } from './adapters/files/scratch.ts';
 import { harness, type Identity, missingIdentityFix, type Plugin } from './app/harness.ts';
 import { repoSource } from './domain/change.ts';
 import type { Tools } from './domain/run.ts';
@@ -161,6 +162,7 @@ const h = harness({
   git: hostGit(commands, home),
   tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
   runs: runFiles(home),
+  scratch: scratchFolders,
   models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
   settings: workerSettings,
   identity: hostIdentity,

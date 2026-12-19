@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { workerTokensFile } from '../adapters/files/worker-tokens.ts';
 import { hostGit } from '../adapters/git/git.ts';
 import { runFiles } from '../adapters/files/runs.ts';
+import { scratchFolders } from '../adapters/files/scratch.ts';
 import { harness, type Identity } from './harness.ts';
 import type { Command } from '../ports/environment.ts';
 import type { Forward } from '../domain/run.ts';
@@ -211,6 +212,7 @@ const machine = (answers: boolean[] = []) => {
     git: hostGit(commands, home),
     tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
     runs: runFiles(home),
+    scratch: scratchFolders,
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
     workerImage: 'worker',
     proxyImage: 'proxy',

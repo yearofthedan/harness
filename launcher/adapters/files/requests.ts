@@ -1,8 +1,7 @@
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync,
+  writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
-export type Answer = { result: string; reason?: string; commit?: string; by?: number };
-export type ShipRequest = { n: number; sent: number; done: boolean; answer?: Answer };
+import { type Answer, requestDone, type ShipRequest } from '../../domain/requests.ts';
 
 const readJson = (path: string): unknown => {
   try {
@@ -22,7 +21,7 @@ export const shipRequests = (dir: string): ShipRequest[] => {
       return {
         n,
         sent: statSync(join(outbox, `${n}.json`)).mtimeMs,
-        done: typeof body === 'object' && body !== null && 'done' in body && body.done === true,
+        done: requestDone(body),
         ...(typeof answer === 'object' && answer !== null && 'result' in answer ? { answer: answer as Answer } : {}),
       };
     });
@@ -50,4 +49,20 @@ export const writeAnswer = (inbox: string, n: number, body: Record<string, unkno
   mkdirSync(inbox, { recursive: true });
   writeFileSync(join(inbox, `${n}.json.tmp`), `${JSON.stringify(body)}\n`);
   renameSync(join(inbox, `${n}.json.tmp`), join(inbox, `${n}.json`));
+};
+
+const requestLimit = 4096;
+
+const regular = (path: string) => existsSync(path) && lstatSync(path).isFile();
+
+export const acceptRequest = (dir: string, id: string, n: number, head: string): { done: boolean; bundled: boolean } => {
+  const json = join(dir, 'out', `${n}.json`);
+  const given = join(dir, 'out', `${n}.bundle`);
+  if (!regular(json) || lstatSync(json).size > requestLimit) {
+    throw new Error(`${id} request ${n}: ${n}.json must be a regular file of at most ${requestLimit} bytes`);
+  }
+  const done = requestDone(JSON.parse(readFileSync(json, 'utf8')));
+  if (!regular(given)) return { done, bundled: false };
+  copyFileSync(given, head);
+  return { done, bundled: true };
 };

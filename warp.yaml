@@ -9,10 +9,10 @@ root:
       ruleset: { rules: { module-dependencies: { ignore: [domain] } } }
       modules:
         domain:
-          description: 'The harness facts and rules that need no I/O: changes, runs, the network addresses the harness and its workers both use, and the settings carried into a worker. Every layer uses it, so module-dependencies leaves it out of the count'
+          description: 'The harness facts and rules that need no I/O: changes, runs, ship requests, the network addresses the harness and its workers both use, and the settings carried into a worker. Every layer uses it, so module-dependencies leaves it out of the count'
           dir: domain
           dependencies: ['node:path']
-          exposes: [addresses, change, run, settings]
+          exposes: [addresses, change, requests, run, settings]
           modules:
             addresses:
               description: 'The network port numbers and container names that the harness and its workers both use'
@@ -22,6 +22,10 @@ root:
               description: "A change's id, its repo and the name it runs under"
               files: change.ts
               dependencies: ['node:path']
+              exposes: all
+            requests:
+              description: "A worker's ship requests, the host's answer to each, and whether a request says the worker is done with its change"
+              files: requests.ts
               exposes: all
             run:
               description: 'The run record, the ship log, and when a worker ships again or is stuck'
@@ -36,7 +40,7 @@ root:
             modules:
               tests: { files: '*.test.ts', of: [change, run, settings], dependencies: ['node:assert', 'node:test'] }
         ports:
-          description: 'What the use cases need from the host, as types only: commands, git, containers, repo environments, images, run files, worker tokens, and the broker and watcher processes'
+          description: 'What the use cases need from the host, as types only: commands, git, containers, repo environments, images, run files and ship requests, worker tokens, scratch folders, and the broker and watcher processes'
           dir: ports
           dependencies: [domain]
           exposes: all
@@ -56,9 +60,9 @@ root:
                 modules:
                   tests: { files: '*.test.ts', of: [self], dependencies: [processes, 'node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
             files:
-              description: "What the harness keeps under its home folder: run records and ship logs, ship requests and their answers, worker tokens, the command log and the auto-ship list"
+              description: "What the harness keeps on the host's disk: run records and ship logs, ship requests and their answers, the ship lock, worker tokens, the command log, the auto-ship list and scratch folders"
               dir: files
-              dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:path']
+              dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:os', 'node:path']
               exposes: all
               test:
                 modules:
@@ -80,7 +84,7 @@ root:
           description: "A worker's life: start, attach, refresh, ship, retire and discard, and the list of workers with their sessions and transcripts"
           dir: app
           entry: harness.ts
-          dependencies: [adapters.files, domain, ports, 'node:crypto', 'node:fs', 'node:os', 'node:path']
+          dependencies: [domain, ports, 'node:crypto', 'node:path']
           test:
             modules:
               tests:

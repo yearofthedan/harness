@@ -19,6 +19,6 @@ export const load = (setup: Setup, id: string) => {
   if (record === undefined) throw new Error(`no change called ${id}; harness list shows them`);
   const save = (next: RunRecord) => setup.runs.write(next);
   return {
-    record, save, changeId, dir: setup.runs.dir(changeId), container: containerOf(changeId), mirror: setup.git.mirrorPath(changeId.repo),
+    record, save, changeId, container: containerOf(changeId), mirror: setup.git.mirrorPath(changeId.repo),
   };
 };

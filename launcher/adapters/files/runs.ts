@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { ChangeId } from '../../domain/change.ts';
 import type { RunRecord, Ship } from '../../domain/run.ts';
 import type { RunStore } from '../../ports/runs.ts';
+import { acceptRequest, requestOutput, shipRequests, writeAnswer } from './requests.ts';
+import { holdingShipLock } from './ship-lock.ts';
 
 const folders = (dir: string): string[] => existsSync(dir)
   ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
@@ -15,6 +17,9 @@ export const runFiles = (home: string): RunStore => {
   const outbox = (id: ChangeId) => join(dir(id), 'out');
   const inbox = (id: ChangeId) => join(dir(id), 'in');
   const logFile = (id: ChangeId) => join(dir(id), 'log.jsonl');
+  const headBundle = (id: ChangeId) => join(dir(id), 'head.bundle');
+  const candidateBundle = (id: ChangeId) => join(dir(id), 'candidate.bundle');
+  const named = ({ repo, change }: ChangeId) => `${repo}/${change}`;
 
   return {
     changes: () => folders(runs).flatMap((repo) => folders(join(runs, repo)).map((change) => ({ repo, change })))
@@ -27,8 +32,6 @@ export const runFiles = (home: string): RunStore => {
     write(record) {
       writeFileSync(recordFile(record), `${JSON.stringify(record, null, 2)}\n`);
     },
-
-    dir,
 
     outbox,
 
@@ -48,6 +51,30 @@ export const runFiles = (home: string): RunStore => {
     logShip(id, ship) {
       appendFileSync(logFile(id), `${JSON.stringify(ship)}\n`);
     },
+
+    requests: (id) => shipRequests(dir(id)),
+
+    requestOutput: (id, n) => requestOutput(dir(id), n),
+
+    acceptRequest: (id, n) => acceptRequest(dir(id), named(id), n, headBundle(id)),
+
+    answer(id, n, body) {
+      writeAnswer(inbox(id), n, body);
+    },
+
+    headBundle,
+
+    writeHeadBundle(id, bundle) {
+      writeFileSync(headBundle(id), bundle);
+    },
+
+    candidateBundle,
+
+    removeCandidateBundle(id) {
+      rmSync(candidateBundle(id), { force: true });
+    },
+
+    holdingShipLock: (id, work) => holdingShipLock(dir(id), named(id), work),
 
     keepHistory(id, agent) {
       const history = join(home, 'history', id.repo, id.change);

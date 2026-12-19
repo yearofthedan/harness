@@ -1,10 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
 import { freeName, parseChangeId, type RepoSource } from '../domain/change.ts';
 import type { Forward, RunRecord } from '../domain/run.ts';
 import { gatewayName } from '../domain/addresses.ts';
 import { containerOf } from './load.ts';
-import { environmentAt, type Setup, scratch, step } from './setup.ts';
+import { environmentAt, type Setup, step } from './setup.ts';
 import {
   commitAs, deliver, forward, modelsFile, mounts, ompRunning, pack, postCreate, requireIdentity, summary,
 } from './worker-container.ts';
@@ -26,34 +25,33 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
   step(setup, 'resolving omp, Bun, Ponytail and snippets versions');
   const tools = setup.tools();
   const session = randomUUID();
-  const checkout = scratch('start');
   const container = containerOf(changeId);
   const environment = environmentAt(setup, mirrorPath, base, repo);
-  let admitted = false;
   let ports: Forward[] = [];
-  try {
-    git.cloneOnBranch(mirrorPath, checkout, change, base);
-    const token = tokens.admit(container, setup.models);
-    admitted = true;
-    runtime.ensureProxy(setup.proxyImage);
-    step(setup, `starting worker ${container} at ${base.slice(0, 7)}`);
-    runs.makeInboxAndOutbox(changeId);
-    runtime.startWorker(container, id, environment.image, mounts(setup, changeId));
-    runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
-    commitAs(setup, container, author);
-    runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], modelsFile(setup, token));
-    postCreate(setup, container, environment);
-    ports = forward(setup, id, container, environment.forwardPorts);
-    deliver(setup, container, tools, session);
-  } catch (error) {
-    if (admitted) tokens.revoke(container);
-    runtime.removeRelays(id);
-    runtime.remove(container);
-    runs.remove(changeId);
-    throw error;
-  } finally {
-    rmSync(checkout, { recursive: true, force: true });
-  }
+  setup.scratch.within('start', (checkout) => {
+    let admitted = false;
+    try {
+      git.cloneOnBranch(mirrorPath, checkout, change, base);
+      const token = tokens.admit(container, setup.models);
+      admitted = true;
+      runtime.ensureProxy(setup.proxyImage);
+      step(setup, `starting worker ${container} at ${base.slice(0, 7)}`);
+      runs.makeInboxAndOutbox(changeId);
+      runtime.startWorker(container, id, environment.image, mounts(setup, changeId));
+      runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
+      commitAs(setup, container, author);
+      runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], modelsFile(setup, token));
+      postCreate(setup, container, environment);
+      ports = forward(setup, id, container, environment.forwardPorts);
+      deliver(setup, container, tools, session);
+    } catch (error) {
+      if (admitted) tokens.revoke(container);
+      runtime.removeRelays(id);
+      runtime.remove(container);
+      runs.remove(changeId);
+      throw error;
+    }
+  });
   const record: RunRecord = {
     repo, change, base, image: runtime.imageId(environment.image), layer: setup.layer, ports, session, tools,
     toolHistory: [tools], state: 'running',
