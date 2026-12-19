@@ -77,3 +77,25 @@ describe('startWorker and startRunner', () => {
     assert.deepEqual(volumes(calls.at(-1)), ['harness-pnpm-store:/pnpm-store', 'harness-pnpm-cache:/pnpm-cache', 'harness-corepack:/corepack']);
   });
 });
+
+describe('attach', () => {
+  const attachKilled = (isTTY: boolean) => {
+    const written: string[] = [];
+    const run: Run = () => {
+      throw new Error('docker exec -it harness-repo-a tmux attach -t omp exited with 137');
+    };
+    const runtime = docker(commandsOf(run), { isTTY, write: (text) => written.push(text) });
+    assert.throws(() => runtime.attach('harness-repo-a'), /exited with 137/);
+    return written.join('');
+  };
+
+  it('turns off the mouse, focus and paste modes tmux set when tmux is killed with its container', () => {
+    const written = attachKilled(true);
+    for (const mode of [1000, 1002, 1003, 1006, 1004, 2004]) assert.ok(written.includes(`\x1b[?${mode}l`), `mode ${mode}`);
+    assert.ok(written.includes('\x1b[?25h'));
+  });
+
+  it('writes nothing when its output is not a terminal', () => {
+    assert.equal(attachKilled(false), '');
+  });
+});
