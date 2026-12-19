@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { Image } from './ports/images.ts';
+import type { Image } from '../../ports/images.ts';
 
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
   entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]).sort();

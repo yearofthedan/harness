@@ -1,9 +1,9 @@
 import { userInfo } from 'node:os';
 import { connect } from 'node:net';
-import type { BrokerHost } from '../ports/broker.ts';
-import type { Commands, Read } from '../ports/process.ts';
+import type { BrokerHost } from '../../ports/broker.ts';
+import type { Commands, Read } from '../../ports/process.ts';
 import { commandLineHas, spawnDetached, terminate } from './processes.ts';
-import { brokerPort } from '../domain/addresses.ts';
+import { brokerPort } from '../../domain/addresses.ts';
 
 const stopLimitSeconds = 130;
 

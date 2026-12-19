@@ -1,19 +1,19 @@
-import { portOffset } from './domain/addresses.ts';
-import type { Forward } from './domain/run.ts';
-import type { Image } from './ports/images.ts';
-import type { Commands, RunOptions } from './ports/process.ts';
-import type { Container, GatewaySpec, Runtime } from './ports/runtime.ts';
+import { portOffset } from '../../domain/addresses.ts';
+import type { Forward } from '../../domain/run.ts';
+import type { Image } from '../../ports/images.ts';
+import type { Commands, RunOptions } from '../../ports/process.ts';
+import type { Container, GatewaySpec, Runtime } from '../../ports/runtime.ts';
 
 export const network = 'harness';
 export const proxy = 'harness-proxy';
-export const pnpmStore = 'harness-pnpm-store:/pnpm-store';
-export const corepackCache = 'harness-corepack:/corepack';
-export const pnpmCache = 'harness-pnpm-cache:/pnpm-cache';
-export const toolsVolume = 'harness-tools';
+const toolsVolume = 'harness-tools';
+const tools = `${toolsVolume}:/opt/tools:ro`;
+const caches = ['harness-pnpm-store:/pnpm-store', 'harness-pnpm-cache:/pnpm-cache', 'harness-corepack:/corepack'];
 const label = 'harness.change';
 const relayLabel = 'harness.relay';
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
-export const versionLabel = 'harness.version';
+const versionLabel = 'harness.version';
+
 const tryDocker = (commands: Commands, args: string[], options: RunOptions = { quiet: true }): boolean => {
   try {
     commands.run('docker', args, options);
@@ -70,7 +70,7 @@ const gatewayRunArgs = ({ name, image, argv, env, secrets, mounts, user, version
   'run', '-d', '--name', name, '--restart', 'unless-stopped', '--user', user, ...confined,
   '--label', `${versionLabel}=${version}`,
   ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
-  ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...mounts.flatMap((mount) => ['-v', mount]), image, ...argv,
+  ...Object.keys(secrets).flatMap((name) => ['-e', name]), ...[tools, ...mounts].flatMap((mount) => ['-v', mount]), image, ...argv,
 ];
 
 const workerContainers = (commands: Commands): Container[] => {
@@ -102,8 +102,8 @@ export const docker = (commands: Commands): Runtime => ({
   ensureProxy(image) {
     return ensureProxy(commands, image);
   },
-  label(container, key) {
-    const value = tryDockerOutput(commands, ['container', 'inspect', '--format', `{{index .Config.Labels "${key}"}}`, container]);
+  version(container) {
+    const value = tryDockerOutput(commands, ['container', 'inspect', '--format', `{{index .Config.Labels "${versionLabel}"}}`, container]);
     return value === '' || value === '<no value>' ? undefined : value;
   },
   startGateway(spec) {
@@ -120,11 +120,12 @@ export const docker = (commands: Commands): Runtime => ({
   startWorker(container, change, image, mounts) {
     commands.run('docker', ['volume', 'create', container]);
     commands.run('docker', ['run', '-d', '--name', container, '--label', `${label}=${change}`, '--network', network,
-      '-v', `${container}:/work`, ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
+      '-v', `${container}:/work`, ...[tools, ...caches, ...mounts].flatMap((mount) => ['-v', mount]), ...confined,
+      image, 'sleep', 'infinity']);
   },
-  startRunner(container, image, mounts) {
+  startRunner(container, image) {
     commands.run('docker', ['run', '-d', '--name', container, '--network', network,
-      ...mounts.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
+      ...caches.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
   },
   start(container) {
     commands.run('docker', ['start', container], { quiet: true });

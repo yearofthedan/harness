@@ -62,11 +62,11 @@ When omp exits right after it starts, `start` and `refresh` print what it left i
 ## A repo's environment
 
 A repo describes its environment in a standard `.devcontainer/devcontainer.json`, which VS Code, Codespaces and other
-dev container tools read too. The harness builds it with the official devcontainer CLI, which `npx` runs at the version
-[`launcher/environment.ts`](launcher/environment.ts) names, and then runs the result as a worker, with the harness's own
-network and limits. A build is not limited by the proxy's allowlist: it uses the container runtime's own network, as
-any `docker build` does, so whatever the environment needs from the internet, such as a browser for tests, comes in
-while its image builds.
+dev container tools read too. The harness builds it with the official devcontainer CLI, which `npx` runs at the
+version [`launcher/adapters/docker/environment.ts`](launcher/adapters/docker/environment.ts) names, and then runs the
+result as a worker, with the harness's own network and limits. A build is not limited by the proxy's allowlist: it uses
+the container runtime's own network, as any `docker build` does, so whatever the environment needs from the internet,
+such as a browser for tests, comes in while its image builds.
 
 The harness applies these fields of the repo's own file:
 

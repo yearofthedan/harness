@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { WorkerTokens } from '../ports/worker-tokens.ts';
+import type { WorkerTokens } from '../../ports/worker-tokens.ts';
 
 type Entry = { tokenSha256: string; models?: string[] };
 type Entries = Record<string, Entry>;

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import type { Read } from '../ports/process.ts';
+import type { Read } from '../../ports/process.ts';
 
 export const alive = (pid: number): boolean => {
   try {

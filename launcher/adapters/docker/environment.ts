@@ -1,10 +1,10 @@
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Image } from './ports/images.ts';
-import type { Runtime } from './ports/runtime.ts';
-import type { Commands } from './ports/process.ts';
-import type { CheckedEnvironment, Command, Environment } from './ports/environment.ts';
-import { portOffset } from './domain/addresses.ts';
+import type { Image } from '../../ports/images.ts';
+import type { Runtime } from '../../ports/runtime.ts';
+import type { Commands } from '../../ports/process.ts';
+import type { CheckedEnvironment, Command, Environment } from '../../ports/environment.ts';
+import { portOffset } from '../../domain/addresses.ts';
 
 export const devcontainerCli = '@devcontainers/cli@0.93.0';
 

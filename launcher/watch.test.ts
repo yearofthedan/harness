@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { writeAnswer } from './requests.ts';
+import { writeAnswer } from './adapters/files/requests.ts';
 import { watcher } from './watch.ts';
 
 const setup = (repos = 'warp\n') => {

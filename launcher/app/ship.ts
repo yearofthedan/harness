@@ -1,8 +1,7 @@
 import { copyFileSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterFailure, afterShip, leaseFor, retriesRefusedPush, type Ship } from '../domain/run.ts';
-import { writeAnswer } from '../requests.ts';
-import { corepackCache, pnpmCache, pnpmStore } from '../runtime.ts';
+import { writeAnswer } from '../adapters/files/requests.ts';
 import { load } from './load.ts';
 import { holdingShipLock } from './ship-lock.ts';
 import { environmentAt, type Setup, scratch, step } from './setup.ts';
@@ -45,7 +44,7 @@ const passes = (setup: Setup, id: string, checkout: string, commit: string, repo
   try {
     const environment = environmentAt(setup, checkout, commit, repo);
     runtime.remove(runner);
-    runtime.startRunner(runner, environment.image, [pnpmStore, pnpmCache, corepackCache]);
+    runtime.startRunner(runner, environment.image);
     runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
     return environment.postCreate.every((command) => {
       step(setup, `postCreateCommand: ${shown(command)}`);

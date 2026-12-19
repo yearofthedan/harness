@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Activity } from './activity.ts';
+import type { Activity } from './adapters/files/activity.ts';
 import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './app/harness.ts';
 

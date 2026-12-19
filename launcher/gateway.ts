@@ -4,7 +4,6 @@ import type { BrokerState, BrokerHost } from './ports/broker.ts';
 import { brokerPort, gatewayName, gatewayPort } from './domain/addresses.ts';
 import { stepPrefix } from './app/harness.ts';
 import type { Image } from './ports/images.ts';
-import { toolsVolume, versionLabel } from './runtime.ts';
 import type { GatewaySpec, Runtime } from './ports/runtime.ts';
 
 type GatewaySetup = {
@@ -83,7 +82,7 @@ const gatewaySpec = (
   version,
   env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: `http://${hostName}:${brokerPort}` },
   secrets: { OMP_AUTH_BROKER_TOKEN: host.brokerToken() },
-  mounts: [`${toolsVolume}:/opt/tools:ro`, `${join(home, 'gateway')}:/gateway:ro`],
+  mounts: [`${join(home, 'gateway')}:/gateway:ro`],
   argv: [...withoutProxy, `PATH=/opt/tools/omp-${omp}-bun-${bun}/bin:/usr/local/bin:/usr/bin:/bin`,
     'omp', 'auth-gateway', 'serve', '--bind', `0.0.0.0:${gatewayPort}`, '--clients', '/gateway/clients.json'],
 });
@@ -137,7 +136,7 @@ const gatewayContainer = (setup: GatewaySetup, until: Poll) => {
     const { omp, bun } = setup.versions();
     const version = `${runtime.imageId(setup.worker.ref)}+omp-${omp}-bun-${bun}`;
     const change = gatewayChange({
-      state: runtime.state(gatewayName), current: runtime.label(gatewayName, versionLabel) === version, startMissing,
+      state: runtime.state(gatewayName), current: runtime.version(gatewayName) === version, startMissing,
     });
     if (change.action === 'keep') return false;
     if (change.action === 'replace') say(change.reason);

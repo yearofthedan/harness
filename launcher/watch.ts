@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { autoShipRepos } from './auto-ship.ts';
-import { writeAnswer } from './requests.ts';
+import { autoShipRepos } from './adapters/files/auto-ship.ts';
+import { writeAnswer } from './adapters/files/requests.ts';
 
 type Attempt = { done: Promise<number> };
 

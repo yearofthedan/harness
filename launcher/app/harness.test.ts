@@ -4,14 +4,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { workerTokensFile } from '../adapters/worker-tokens.ts';
-import { hostGit } from '../adapters/git.ts';
-import { runFiles } from '../adapters/runs.ts';
+import { workerTokensFile } from '../adapters/files/worker-tokens.ts';
+import { hostGit } from '../adapters/git/git.ts';
+import { runFiles } from '../adapters/files/runs.ts';
 import { harness, type Identity } from './harness.ts';
 import type { Command } from '../ports/environment.ts';
 import type { Forward } from '../domain/run.ts';
 import type { Runtime } from '../ports/runtime.ts';
-import { commands } from '../shell.ts';
+import { commands } from '../adapters/processes/shell.ts';
 
 const { run, read } = commands;
 
@@ -168,7 +168,7 @@ const localRuntime = (root: string): LocalRuntime => {
     },
     ensureImage: () => false,
     hasImage: () => true,
-    label: () => undefined,
+    version: () => undefined,
     uid: () => '1000',
   };
 };
@@ -658,7 +658,7 @@ describe('a request from the worker', () => {
     const { h, remote, commit, work, home, runtime } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     commit('a', 'two\n');
-    runtime.startRunner('harness-verify-repo-a', 'left-behind', []);
+    runtime.startRunner('harness-verify-repo-a', 'left-behind');
     send(work('a'), join(home, 'runs/repo/a'), 1);
     assert.equal(h.ship('a', { request: 1 }), true);
     assert.equal(answered(home, 1).result, 'shipped');

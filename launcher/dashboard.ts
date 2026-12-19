@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { Activity } from './activity.ts';
+import type { Activity } from './adapters/files/activity.ts';
 import { stepPrefix, type Worker } from './app/harness.ts';
 import { homePage, requestPage } from './dashboard-page.ts';
 

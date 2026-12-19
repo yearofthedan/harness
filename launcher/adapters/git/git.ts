@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Candidate, Git } from '../ports/git.ts';
-import type { Commands } from '../ports/process.ts';
+import type { Candidate, Git } from '../../ports/git.ts';
+import type { Commands } from '../../ports/process.ts';
 
 export const hostGit = ({ run, read }: Commands, home: string): Git => {
   const git = (args: string[], quiet = false) => read('git', args, { quiet });

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { docker } from './runtime.ts';
-import { commandsOf } from './shell.ts';
-import type { Run } from './ports/process.ts';
+import { commandsOf } from '../processes/shell.ts';
+import type { Run } from '../../ports/process.ts';
 
 describe('ensureProxy', () => {
   const machine = (runningImage: string) => {
@@ -40,15 +40,40 @@ describe('startGateway', () => {
     docker(commandsOf(run)).startGateway({
       name: 'harness-gateway', image: 'harness-worker:abc', user: '501:20', version: 'sha256:x+omp-1-bun-2', argv: ['omp', 'auth-gateway', 'serve'],
       env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: 'http://host.lima.internal:8765' },
-      secrets: { OMP_AUTH_BROKER_TOKEN: 'secret' }, mounts: ['harness-tools:/opt/tools:ro'],
+      secrets: { OMP_AUTH_BROKER_TOKEN: 'secret' }, mounts: ['/home/me/.harness/gateway:/gateway:ro'],
     });
     const [first] = calls;
     assert.deepEqual(first?.args, ['run', '-d', '--name', 'harness-gateway', '--restart', 'unless-stopped', '--user', '501:20',
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init', '--label', 'harness.version=sha256:x+omp-1-bun-2',
       '-e', 'HOME=/tmp', '-e', 'OMP_AUTH_BROKER_URL=http://host.lima.internal:8765', '-e', 'OMP_AUTH_BROKER_TOKEN',
-      '-v', 'harness-tools:/opt/tools:ro', 'harness-worker:abc', 'omp', 'auth-gateway', 'serve']);
+      '-v', 'harness-tools:/opt/tools:ro', '-v', '/home/me/.harness/gateway:/gateway:ro', 'harness-worker:abc', 'omp', 'auth-gateway', 'serve']);
     assert.equal(first?.env?.OMP_AUTH_BROKER_TOKEN, 'secret');
     assert.equal(first?.env?.HOME, process.env.HOME);
     assert.ok(!first?.args.includes('secret'));
+  });
+});
+
+describe('startWorker and startRunner', () => {
+  const runs = () => {
+    const calls: string[][] = [];
+    const run: Run = (_command, args) => {
+      calls.push(args);
+      return Buffer.alloc(0);
+    };
+    return { calls, runtime: docker(commandsOf(run)) };
+  };
+  const volumes = (args: string[] = []) => args.flatMap((arg, i) => (args[i - 1] === '-v' ? [arg] : []));
+
+  it('gives a worker the tools, the shared package caches and the mounts it is given', () => {
+    const { calls, runtime } = runs();
+    runtime.startWorker('harness-repo-a', 'repo/a', 'harness-worker:abc', ['/mirrors/repo.git:/mirror:ro']);
+    assert.deepEqual(volumes(calls.at(-1)), ['harness-repo-a:/work', 'harness-tools:/opt/tools:ro', 'harness-pnpm-store:/pnpm-store',
+      'harness-pnpm-cache:/pnpm-cache', 'harness-corepack:/corepack', '/mirrors/repo.git:/mirror:ro']);
+  });
+
+  it('gives a verify runner the shared package caches', () => {
+    const { calls, runtime } = runs();
+    runtime.startRunner('harness-verify-repo-a', 'harness-worker:abc');
+    assert.deepEqual(volumes(calls.at(-1)), ['harness-pnpm-store:/pnpm-store', 'harness-pnpm-cache:/pnpm-cache', 'harness-corepack:/corepack']);
   });
 });

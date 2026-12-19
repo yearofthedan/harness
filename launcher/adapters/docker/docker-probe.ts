@@ -1,4 +1,4 @@
-import type { Run } from './ports/process.ts';
+import type { Run } from '../../ports/process.ts';
 
 export const dockerMissing =
   'harness needs the docker CLI. With Colima on a Mac: brew install docker, then colima start --runtime docker';

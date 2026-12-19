@@ -1,7 +1,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Ship, shipped, type Tools, workerState } from '../domain/run.ts';
-import { requestOutput as outputIn, shipRequests, type ShipRequest } from '../requests.ts';
+import { requestOutput as outputIn, shipRequests, type ShipRequest } from '../adapters/files/requests.ts';
 import { oomKilledNote, stoppedNote } from './wording.ts';
 import { load } from './load.ts';
 import { type Setup, scratch } from './setup.ts';

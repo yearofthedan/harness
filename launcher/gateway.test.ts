@@ -45,7 +45,7 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
       return true;
     },
     ensureProxy: () => options.proxy ?? 'kept',
-    label: (container: string) => labels.get(container),
+    version: (container: string) => labels.get(container),
     imageId: (ref: string) => `id-of-${ref}`,
     uid: () => '1000',
     installTools: (_image: string, argv: string[]) => installs.push(argv),

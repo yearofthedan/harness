@@ -12,12 +12,12 @@ export type Runtime = {
   startRelays(change: string, worker: string, ports: Forward[], image: string): Forward[];
   removeRelays(change: string): void;
   ensureProxy(image: string): 'kept' | 'started' | 'replaced';
-  label(container: string, key: string): string | undefined;
+  version(container: string): string | undefined;
   startGateway(spec: GatewaySpec): void;
   state(container: string): string | undefined;
   installTools(image: string, argv: string[]): void;
   startWorker(container: string, change: string, image: string, mounts: string[]): void;
-  startRunner(container: string, image: string, mounts: string[]): void;
+  startRunner(container: string, image: string): void;
   start(container: string): void;
   exec(container: string, argv: string[], input?: Buffer | string): Buffer;
   output(container: string, argv: string[]): string;

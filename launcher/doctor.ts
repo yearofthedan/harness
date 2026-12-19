@@ -1,5 +1,5 @@
 import type { BrokerState } from './ports/broker.ts';
-import { devcontainerCli } from './environment.ts';
+import { devcontainerCli } from './adapters/docker/environment.ts';
 import { oomKilledNote } from './app/harness.ts';
 import { brokerPort, gatewayPort } from './domain/addresses.ts';
 

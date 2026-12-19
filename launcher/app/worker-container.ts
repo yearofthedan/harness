@@ -1,6 +1,5 @@
 import type { ChangeId } from '../domain/change.ts';
 import type { Forward, Tools } from '../domain/run.ts';
-import { corepackCache, pnpmCache, pnpmStore, toolsVolume } from '../runtime.ts';
 import { missingIdentityFix, oomKilledNote } from './wording.ts';
 import { type Identity, type Plugin, type Setup, step } from './setup.ts';
 import { gatewayName, gatewayPort, portOffset } from '../domain/addresses.ts';
@@ -22,7 +21,7 @@ export const summary = (tools: Tools) =>
 
 export const toolsDir = (tools: Tools) => `omp-${tools.omp}-bun-${tools.bun}`;
 
-export const mounts = (setup: Setup, changeId: ChangeId) => [`${toolsVolume}:/opt/tools:ro`, pnpmStore, pnpmCache, corepackCache,
+export const mounts = (setup: Setup, changeId: ChangeId) => [
   `${setup.git.mirrorPath(changeId.repo)}:/mirror:ro`, `${setup.runs.outbox(changeId)}:/harness/out`,
   `${setup.runs.inbox(changeId)}:/harness/in:ro`];
 

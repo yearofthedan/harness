@@ -1,7 +1,7 @@
-import type { Activity } from './activity.ts';
+import type { Activity } from './adapters/files/activity.ts';
 import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './app/harness.ts';
 import { shipped } from './domain/run.ts';
-import type { ShipRequest } from './requests.ts';
+import type { ShipRequest } from './adapters/files/requests.ts';
 
 export type RunView = { activity: Activity; state: string; output: string };
 
