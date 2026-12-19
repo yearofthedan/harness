@@ -9,11 +9,15 @@ root:
       ruleset: { rules: { module-dependencies: { ignore: [domain] } } }
       modules:
         domain:
-          description: 'The harness facts and rules that need no I/O: changes, runs, ship requests, the network addresses the harness and its workers both use, and the settings carried into a worker. Every layer uses it, so module-dependencies leaves it out of the count'
+          description: 'The harness facts and rules that need no I/O: changes, runs, ship requests, the record of a running harness command, the network addresses the harness and its workers both use, and the settings carried into a worker. Every layer uses it, so module-dependencies leaves it out of the count'
           dir: domain
           dependencies: ['node:path']
-          exposes: [addresses, change, requests, run, settings]
+          exposes: [activity, addresses, change, requests, run, settings]
           modules:
+            activity:
+              description: 'The record of one harness command as it runs, which the dashboard shows'
+              files: activity.ts
+              exposes: all
             addresses:
               description: 'The network port numbers and container names that the harness and its workers both use'
               files: addresses.ts
@@ -40,10 +44,59 @@ root:
             modules:
               tests: { files: '*.test.ts', of: [change, run, settings], dependencies: ['node:assert', 'node:test'] }
         ports:
-          description: 'What the use cases need from the host, as types only: commands, git, containers, repo environments, images, run files and ship requests, worker tokens, scratch folders, and the broker and watcher processes'
+          description: 'What the use cases need from the host, as types only, one module for each thing the host provides'
           dir: ports
           dependencies: [domain]
-          exposes: all
+          exposes: [autoShip, broker, environment, git, images, process, runs, runtime, scratch, watcher, workerTokens]
+          modules:
+            autoShip:
+              description: 'The list of repos whose workers ship without a person running harness ship'
+              files: auto-ship.ts
+              exposes: all
+            broker:
+              description: 'Starting, finding and stopping the host broker, its log, pid record, token and health, and what holds its port'
+              files: broker.ts
+              dependencies: [process]
+              exposes: all
+            environment:
+              description: "What a repo's dev container gives its workers: an image, forwarded ports and post-create commands"
+              files: environment.ts
+              exposes: all
+            git:
+              description: "Each repo's host mirror, and rebasing and bundling a change on it"
+              files: git.ts
+              exposes: all
+            images:
+              description: 'An image the harness builds: its name, tag, folder and containerfile'
+              files: images.ts
+              exposes: all
+            process:
+              description: 'Running a host command, and recording the pid of a process left running in the background'
+              files: process.ts
+              exposes: all
+            runs:
+              description: "Each run's record and ship log, its ship requests, their answers and output logs, its bundles, its ship lock, and when the watcher last saw it"
+              files: runs.ts
+              dependencies: [domain]
+              exposes: all
+            runtime:
+              description: 'The containers, networks, volumes and images that workers, port relays and the gateway run on'
+              files: runtime.ts
+              dependencies: [domain, images]
+              exposes: all
+            scratch:
+              description: 'A folder for one piece of work, removed afterwards'
+              files: scratch.ts
+              exposes: all
+            watcher:
+              description: 'Starting, finding and stopping the background watcher, and its log and pid record'
+              files: watcher.ts
+              dependencies: [process]
+              exposes: all
+            workerTokens:
+              description: "Admitting and revoking each worker's gateway token"
+              files: worker-tokens.ts
+              exposes: all
         adapters:
           description: "The host's side of each port, in one module for each system the host talks to"
           dir: adapters
@@ -73,67 +126,66 @@ root:
               dependencies: [ports, 'node:fs', 'node:path']
               exposes: all
             processes:
-              description: 'Host processes: running a command and reading its output; starting, finding and stopping the broker and the watcher in the background; and asking a yes-or-no question on the terminal'
+              description: 'Host processes: running a command and reading its output; starting, finding and stopping the broker and the watcher in the background, with their pid files; and asking a yes-or-no question on the terminal'
               dir: processes
               dependencies: [domain, ports, 'node:child_process', 'node:fs', 'node:net', 'node:os', 'node:path']
               exposes: all
               test:
                 modules:
-                  tests: { files: '*.test.ts', of: [self], dependencies: ['node:assert', 'node:test'] }
+                  tests: { files: '*.test.ts', of: [self], dependencies: ['node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
         app:
-          description: "A worker's life: start, attach, refresh, ship, retire and discard, and the list of workers with their sessions and transcripts"
+          description: 'The use cases, each written against ports and the domain only'
           dir: app
-          entry: harness.ts
           dependencies: [domain, ports, 'node:crypto', 'node:path']
-          test:
-            modules:
-              tests:
-                description: 'Each use case run against real git, run files and tokens, and folders that stand in for containers'
-                files: '*.test.ts'
-                of: [self]
-                dependencies: [adapters, domain, 'node:assert', 'node:child_process', 'node:fs', 'node:os', 'node:path', 'node:test']
-        gateway:
-          description: 'Starting, stopping and checking the host broker and the gateway container'
-          files: gateway.ts
-          dependencies: [app, domain, ports, 'node:fs', 'node:path']
-          exposes: all
-        watch:
-          description: "The host process that ships auto-ship repos' requests as they arrive"
-          files: watch.ts
-          dependencies: [adapters.files, 'node:fs', 'node:path']
-          exposes: all
-        watcherControl:
-          description: 'Starting, stopping and finding the background watcher, and refusing a second one'
-          files: watcher-control.ts
-          dependencies: [adapters.files, ports, 'node:fs', 'node:path']
-          exposes: all
-        doctor:
-          description: 'Checking the host has what the harness needs, from probes the CLI passes in'
-          files: doctor.ts
-          dependencies: [adapters.docker, app, domain, ports]
-          exposes: all
+          exposes: [host, wording, workers]
+          test: { dependencies: [adapters, 'node:assert', 'node:child_process', 'node:fs', 'node:os', 'node:test'] }
+          modules:
+            wording:
+              description: 'The lines the harness prints that more than one use case shares'
+              files: wording.ts
+              exposes: all
+            workers:
+              description: "A worker's life: start, attach, refresh, ship, retire and discard, and the list of workers with their sessions and transcripts"
+              dir: workers
+              entry: harness.ts
+              dependencies: [domain, ports, wording, 'node:crypto', 'node:path']
+              test:
+                modules:
+                  tests:
+                    description: 'Each use case run against real git, run files and tokens, and folders that stand in for containers'
+                    files: '*.test.ts'
+                    of: [self]
+                    dependencies: [adapters, domain, ports, 'node:assert', 'node:child_process', 'node:fs', 'node:os', 'node:path', 'node:test']
+            host:
+              description: 'The host processes the harness runs beside its workers (the broker and gateway, and the background watcher that ships auto-ship requests), and the doctor that checks the host has what the harness needs'
+              dir: host
+              dependencies: [domain, ports, wording]
+              exposes: all
+              test:
+                modules:
+                  tests: { files: '*.test.ts', of: [self], dependencies: [adapters, ports, 'node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
         dashboardPage:
           description: "The HTML of the dashboard's home and request pages, drawn from a view of workers, runs and auto-ship repos"
           files: dashboard-page.ts
-          dependencies: [adapters.files, app, domain]
+          dependencies: [app, domain]
           exposes: all
         dashboard:
           description: 'Serves the dashboard on 127.0.0.1: checks the host and token, routes GET and POST, and runs the harness commands its buttons ask for'
           files: dashboard.ts
-          dependencies: [adapters.files, app, dashboardPage, 'node:crypto']
+          dependencies: [app, dashboardPage, domain, 'node:crypto']
           exposes: all
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
-          dependencies: [adapters, app, dashboard, doctor, domain, gateway, watch, watcherControl,
+          dependencies: [adapters, app, dashboard, domain,
             'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
       test:
         modules:
           tests:
-            description: 'Tests for each launcher module'
+            description: 'Tests for the dashboard and the CLI'
             files: '*.test.ts'
             of: [self]
-            dependencies: ['node:assert', 'node:child_process', 'node:fs', 'node:os', 'node:path', 'node:test']
+            dependencies: [domain, 'node:assert', 'node:child_process', 'node:path', 'node:test']
   test:
     ruleset: [warp:test]

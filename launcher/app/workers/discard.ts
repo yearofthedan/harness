@@ -1,4 +1,4 @@
-import { alreadyShipped, type RunRecord } from '../domain/run.ts';
+import { alreadyShipped, type RunRecord } from '../../domain/run.ts';
 import { load } from './load.ts';
 import type { Setup } from './setup.ts';
 

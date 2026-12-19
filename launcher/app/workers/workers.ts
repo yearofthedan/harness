@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import type { ShipRequest } from '../domain/requests.ts';
-import { type Ship, shipped, type Tools, workerState } from '../domain/run.ts';
-import { oomKilledNote, stoppedNote } from './wording.ts';
+import type { ShipRequest } from '../../domain/requests.ts';
+import { type Ship, shipped, type Tools, workerState } from '../../domain/run.ts';
+import { oomKilledNote, stoppedNote } from '../wording.ts';
 import { load } from './load.ts';
 import type { Setup } from './setup.ts';
 import { agentFiles, link } from './worker-container.ts';

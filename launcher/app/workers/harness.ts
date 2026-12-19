@@ -1,4 +1,4 @@
-import type { RepoSource } from '../domain/change.ts';
+import type { RepoSource } from '../../domain/change.ts';
 import { attach } from './attach.ts';
 import { discard } from './discard.ts';
 import { refresh } from './refresh.ts';
@@ -7,7 +7,6 @@ import { retire, ship } from './ship.ts';
 import { start, type StartOptions } from './start.ts';
 import { list, requestOutput, sessions, transcript, workers } from './workers.ts';
 
-export { missingIdentityFix, oomKilledNote, stepPrefix, stoppedNote } from './wording.ts';
 export type { Identity, Plugin } from './setup.ts';
 export type { Worker } from './workers.ts';
 

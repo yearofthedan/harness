@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { writeAnswer } from './adapters/files/requests.ts';
+import { autoShipList } from '../../adapters/files/auto-ship.ts';
+import { writeAnswer } from '../../adapters/files/requests.ts';
+import { runFiles } from '../../adapters/files/runs.ts';
 import { watcher } from './watch.ts';
 
 const setup = (repos = 'warp\n') => {
@@ -17,7 +19,8 @@ const setup = (repos = 'warp\n') => {
   let finish = (_answered: boolean) => {};
   const clock = { now: 120_000 };
   const w = watcher({
-    home,
+    runs: runFiles(home),
+    autoShip: autoShipList(home),
     ship: (id, n) => {
       shipped.push(`${id} ${n}`);
       return {

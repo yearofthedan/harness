@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { Read } from '../../ports/process.ts';
 
 export const alive = (pid: number): boolean => {
@@ -12,6 +13,7 @@ export const alive = (pid: number): boolean => {
 };
 
 export const spawnDetached = (command: string, args: string[], log: string, name: string): number => {
+  mkdirSync(dirname(log), { recursive: true });
   const out = openSync(log, 'a');
   const child = spawn(command, args, { detached: true, stdio: ['ignore', out, out] });
   closeSync(out);

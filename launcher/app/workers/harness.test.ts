@@ -4,15 +4,15 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { workerTokensFile } from '../adapters/files/worker-tokens.ts';
-import { hostGit } from '../adapters/git/git.ts';
-import { runFiles } from '../adapters/files/runs.ts';
-import { scratchFolders } from '../adapters/files/scratch.ts';
+import { workerTokensFile } from '../../adapters/files/worker-tokens.ts';
+import { hostGit } from '../../adapters/git/git.ts';
+import { runFiles } from '../../adapters/files/runs.ts';
+import { scratchFolders } from '../../adapters/files/scratch.ts';
 import { harness, type Identity } from './harness.ts';
-import type { Command } from '../ports/environment.ts';
-import type { Forward } from '../domain/run.ts';
-import type { Runtime } from '../ports/runtime.ts';
-import { commands } from '../adapters/processes/shell.ts';
+import type { Command } from '../../ports/environment.ts';
+import type { Forward } from '../../domain/run.ts';
+import type { Runtime } from '../../ports/runtime.ts';
+import { commands } from '../../adapters/processes/shell.ts';
 
 const { run, read } = commands;
 

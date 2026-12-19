@@ -1,5 +1,6 @@
-import type { Activity } from './adapters/files/activity.ts';
-import { oomKilledNote, stepPrefix, stoppedNote, type Worker } from './app/harness.ts';
+import type { Activity } from './domain/activity.ts';
+import { oomKilledNote, stepPrefix, stoppedNote } from './app/wording.ts';
+import type { Worker } from './app/workers/harness.ts';
 import { shipped } from './domain/run.ts';
 import type { ShipRequest } from './domain/requests.ts';
 
@@ -91,6 +92,9 @@ const stepMark = (ended: number | undefined, last: boolean, state: string) => {
   if (ended === undefined) return '⏳';
   return last && state !== 'done' ? '✗' : '✓';
 };
+
+export const plainLines = (activity: Activity) =>
+  activity.lines.filter((line) => !line.text.startsWith(stepPrefix)).map((line) => line.text).join('\n');
 
 const steps = ({ activity, state }: RunView, now: number) => {
   const stepLines = activity.lines.filter((line) => line.text.startsWith(stepPrefix));

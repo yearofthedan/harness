@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ChangeId } from '../../domain/change.ts';
 import type { RunRecord, Ship } from '../../domain/run.ts';
 import type { RunStore } from '../../ports/runs.ts';
-import { acceptRequest, requestOutput, shipRequests, writeAnswer } from './requests.ts';
+import { acceptRequest, clearRequestLog, requestOutput, shipRequests, writeAnswer } from './requests.ts';
 import { holdingShipLock } from './ship-lock.ts';
 
 const folders = (dir: string): string[] => existsSync(dir)
@@ -55,6 +55,12 @@ export const runFiles = (home: string): RunStore => {
     requests: (id) => shipRequests(dir(id)),
 
     requestOutput: (id, n) => requestOutput(dir(id), n),
+
+    clearRequestLog: (id, n) => clearRequestLog(dir(id), n),
+
+    noteWatched(id, at) {
+      if (existsSync(inbox(id))) writeFileSync(join(inbox(id), 'watching'), `${new Date(at).toISOString()}\n`);
+    },
 
     acceptRequest: (id, n) => acceptRequest(dir(id), named(id), n, headBundle(id)),
 

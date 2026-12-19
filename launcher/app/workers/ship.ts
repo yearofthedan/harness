@@ -1,4 +1,4 @@
-import { afterFailure, afterShip, leaseFor, retriesRefusedPush, type Ship } from '../domain/run.ts';
+import { afterFailure, afterShip, leaseFor, retriesRefusedPush, type Ship } from '../../domain/run.ts';
 import { load } from './load.ts';
 import { environmentAt, type Setup, step } from './setup.ts';
 import { agentFiles, argv, pack, shown } from './worker-container.ts';

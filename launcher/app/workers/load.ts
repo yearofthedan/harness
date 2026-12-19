@@ -1,5 +1,5 @@
-import { type ChangeId, parseChangeId } from '../domain/change.ts';
-import type { RunRecord } from '../domain/run.ts';
+import { type ChangeId, parseChangeId } from '../../domain/change.ts';
+import type { RunRecord } from '../../domain/run.ts';
 import type { Setup } from './setup.ts';
 
 export const containerOf = ({ repo, change }: ChangeId) => `harness-${repo}-${change}`;

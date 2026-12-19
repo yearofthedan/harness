@@ -1,5 +1,5 @@
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync,
-  writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync,
+  statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Answer, requestDone, type ShipRequest } from '../../domain/requests.ts';
 
@@ -29,9 +29,17 @@ export const shipRequests = (dir: string): ShipRequest[] => {
 
 const outputTailBytes = 64 * 1024;
 
+const requestLog = (dir: string, n: number) => join(dir, 'in', `${n}.log`);
+
+export const clearRequestLog = (dir: string, n: number): string => {
+  const log = requestLog(dir, n);
+  rmSync(log, { force: true });
+  return log;
+};
+
 // The page shows only the tail, so a long check log stays small; undefined before ship starts the request.
 export const requestOutput = (dir: string, n: number): string | undefined => {
-  const log = join(dir, 'in', `${n}.log`);
+  const log = requestLog(dir, n);
   if (!existsSync(log)) return undefined;
   const size = statSync(log).size;
   const length = Math.min(size, outputTailBytes);

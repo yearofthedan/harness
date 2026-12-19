@@ -1,7 +1,6 @@
-import type { BrokerState } from './ports/broker.ts';
-import { devcontainerCli } from './adapters/docker/environment.ts';
-import { oomKilledNote } from './app/harness.ts';
-import { brokerPort, gatewayPort } from './domain/addresses.ts';
+import type { BrokerState } from '../../ports/broker.ts';
+import { oomKilledNote } from '../wording.ts';
+import { brokerPort, gatewayPort } from '../../domain/addresses.ts';
 
 type Line = { ok: boolean; text: string };
 
@@ -11,6 +10,7 @@ type WorkerReach = { registry: Reach; gateway: Reach; outside: Reach };
 
 export type Probes = {
   node: string;
+  devcontainerCli: string;
   identity(): string | undefined;
   docker(): string | undefined;
   missingImages(): string[];
@@ -47,7 +47,7 @@ const hostLines = async (probe: Probes): Promise<Line[]> => {
     major >= 26 ? ok(`node ${probe.node}`) : fail(`node ${probe.node}; the launcher needs Node 26 or later`),
     omp ? ok(`omp ${omp} on the host`) : fail('omp is not on the host PATH; the broker and gateway run from it'),
     devcontainer ? ok(`devcontainer CLI ${devcontainer}, which builds each repo's environment`)
-      : fail(`npx could not run ${devcontainerCli}, which builds each repo's environment; check that npx is on the PATH and this Mac reaches registry.npmjs.org`),
+      : fail(`npx could not run ${probe.devcontainerCli}, which builds each repo's environment; check that npx is on the PATH and this Mac reaches registry.npmjs.org`),
     brokerLine(broker),
     identity ? fail(identity) : ok('git on this machine has a user.name and user.email for workers to commit as'),
     clients ? fail(clients) : ok('gateway client list parses'),

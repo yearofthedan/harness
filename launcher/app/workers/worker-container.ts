@@ -1,9 +1,9 @@
-import type { ChangeId } from '../domain/change.ts';
-import type { Forward, Tools } from '../domain/run.ts';
-import { missingIdentityFix, oomKilledNote } from './wording.ts';
+import type { ChangeId } from '../../domain/change.ts';
+import type { Forward, Tools } from '../../domain/run.ts';
+import { missingIdentityFix, oomKilledNote } from '../wording.ts';
 import { type Identity, type Plugin, type Setup, step } from './setup.ts';
-import { gatewayName, gatewayPort, portOffset } from '../domain/addresses.ts';
-import type { Command, Environment } from '../ports/environment.ts';
+import { gatewayName, gatewayPort, portOffset } from '../../domain/addresses.ts';
+import type { Command, Environment } from '../../ports/environment.ts';
 
 export const agentFiles =
   'cd "$HOME/.omp/agent" 2>/dev/null || exit 0; set -- $(ls -d lessons sessions implement 2>/dev/null); [ $# -eq 0 ] || tar -c "$@"';

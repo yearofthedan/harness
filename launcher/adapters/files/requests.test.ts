@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { requestOutput, shipRequests, writeAnswer } from './requests.ts';
+import { clearRequestLog, requestOutput, shipRequests, writeAnswer } from './requests.ts';
 
 describe('shipRequests and requestOutput', () => {
   const run = () => {
@@ -32,5 +32,17 @@ describe('shipRequests and requestOutput', () => {
     const output = requestOutput(dir, 1) ?? '';
     assert.equal(output.length, 64 * 1024);
     assert.match(output, /end\n$/);
+  });
+});
+
+describe('clearRequestLog', () => {
+  it('removes the log of an earlier attempt and names where the next one goes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-run-'));
+    mkdirSync(join(dir, 'in'));
+    writeFileSync(join(dir, 'in', '3.log'), 'earlier attempt\n');
+    const log = clearRequestLog(dir, 3);
+    assert.equal(log, join(dir, 'in', '3.log'));
+    assert.equal(existsSync(log), false);
+    assert.equal(requestOutput(dir, 3), undefined);
   });
 });

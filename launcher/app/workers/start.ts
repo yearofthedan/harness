@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { freeName, parseChangeId, type RepoSource } from '../domain/change.ts';
-import type { Forward, RunRecord } from '../domain/run.ts';
-import { gatewayName } from '../domain/addresses.ts';
+import { freeName, parseChangeId, type RepoSource } from '../../domain/change.ts';
+import type { Forward, RunRecord } from '../../domain/run.ts';
+import { gatewayName } from '../../domain/addresses.ts';
 import { containerOf } from './load.ts';
 import { environmentAt, type Setup, step } from './setup.ts';
 import {

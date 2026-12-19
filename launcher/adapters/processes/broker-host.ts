@@ -1,7 +1,9 @@
 import { userInfo } from 'node:os';
 import { connect } from 'node:net';
+import { join } from 'node:path';
 import type { BrokerHost } from '../../ports/broker.ts';
 import type { Commands, Read } from '../../ports/process.ts';
+import { pidFile } from './pid-file.ts';
 import { commandLineHas, spawnDetached, terminate } from './processes.ts';
 import { brokerPort } from '../../domain/addresses.ts';
 
@@ -33,11 +35,15 @@ const brokerHealthy = async (): Promise<boolean> => {
   }
 };
 
-export const brokerHost = ({ run, read }: Commands): BrokerHost => ({
-  spawnBroker: (log) => {
+const logFile = (home: string) => join(home, 'broker.log');
+
+export const brokerHost = ({ run, read }: Commands, home: string): BrokerHost => ({
+  spawnBroker: () => {
     run('omp', ['--version'], { quiet: true });
-    return spawnDetached('omp', ['auth-broker', 'serve'], log, 'omp auth-broker serve');
+    return spawnDetached('omp', ['auth-broker', 'serve'], logFile(home), 'omp auth-broker serve');
   },
+  log: logFile(home),
+  pid: pidFile(join(home, 'broker.pid')),
   isBroker: (pid) => commandLineHas(read, pid, 'auth-broker'),
   stopBroker: async (pid) => {
     if (!await terminate(pid, { pollMs: 250, limitMs: stopLimitSeconds * 1000 })) {

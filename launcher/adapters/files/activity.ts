@@ -1,14 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
-export type Activity = {
-  file: string;
-  argv: string[];
-  pid: number;
-  started: number;
-  lines: { at: number; text: string }[];
-  exit?: number;
-};
+import type { Activity } from '../../domain/activity.ts';
 
 const keep = 30;
 

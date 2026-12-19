@@ -4,6 +4,7 @@ import { doctor, type Probes } from './doctor.ts';
 
 const healthy = (): Probes => ({
   node: '26.15.0',
+  devcontainerCli: '@devcontainers/cli@0.93.0',
   identity: () => undefined,
   docker: () => undefined,
   missingImages: () => [],

@@ -12,23 +12,24 @@ import { workerTokensFile } from './adapters/files/worker-tokens.ts';
 import { hostGit } from './adapters/git/git.ts';
 import { runFiles } from './adapters/files/runs.ts';
 import { scratchFolders } from './adapters/files/scratch.ts';
-import { harness, type Identity, missingIdentityFix, type Plugin } from './app/harness.ts';
+import { harness, type Identity, type Plugin } from './app/workers/harness.ts';
+import { missingIdentityFix } from './app/wording.ts';
 import { repoSource } from './domain/change.ts';
 import type { Tools } from './domain/run.ts';
 import { activities, record } from './adapters/files/activity.ts';
 import { dashboard } from './dashboard.ts';
-import { doctor, type Probes } from './doctor.ts';
+import { doctor, type Probes } from './app/host/doctor.ts';
 import { devcontainerCli, environments } from './adapters/docker/environment.ts';
 import { image } from './adapters/docker/images.ts';
 import { confirm } from './adapters/processes/prompt.ts';
-import { gatewayControl } from './gateway.ts';
+import { gatewayControl } from './app/host/gateway.ts';
 import { dockerProblem } from './adapters/docker/docker-probe.ts';
 import { confined, docker, network } from './adapters/docker/runtime.ts';
 import { carried, yaml } from './domain/settings.ts';
 import { commands } from './adapters/processes/shell.ts';
-import { autoShipRepos, setAutoShip, shipping } from './adapters/files/auto-ship.ts';
-import { heartbeatSeconds, watcher } from './watch.ts';
-import { watchControl } from './watcher-control.ts';
+import { autoShipList } from './adapters/files/auto-ship.ts';
+import { heartbeatSeconds, watcher } from './app/host/watch.ts';
+import { autoShipSummary, watchControl } from './app/host/watcher-control.ts';
 import { gatewayName } from './domain/addresses.ts';
 
 const { run, read } = commands;
@@ -175,9 +176,9 @@ const h = harness({
 });
 
 const control = gatewayControl({
-  home,
+  gatewayFolder: join(home, 'gateway'),
   runtime: docker(commands),
-  host: brokerHost(commands),
+  host: brokerHost(commands, home),
   versions: () => ({ omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp), bun: npmVersion('bun', wanted.bun) }),
   hostName: process.env.HARNESS_HOST ?? 'host.lima.internal',
   worker: workerImage,
@@ -186,7 +187,9 @@ const control = gatewayControl({
   say,
 });
 
-const watches = watchControl(home, watcherHost(read, join(import.meta.dirname, 'cli.ts')), say);
+const autoShip = autoShipList(home);
+
+const watches = watchControl(watcherHost(read, join(import.meta.dirname, 'cli.ts'), home), autoShip, say);
 
 const probeScript = `
 const reach = async (url) => {
@@ -201,6 +204,7 @@ console.log(JSON.stringify({
 
 const probes: Probes = {
   node: process.versions.node,
+  devcontainerCli,
   identity: () => hostIdentity() ? undefined : missingIdentityFix,
   docker: () => dockerProblem(run),
   oomKilledWorkers: () => h.workers().filter((worker) => worker.oomKilled).map((worker) => worker.id),
@@ -318,7 +322,8 @@ try {
       if (id !== '') throw new Error('harness watch takes no change: it ships requests from every change of the repos in ~/.harness/auto-ship');
       watches.refuseSecond(process.pid);
       const watching = watcher({
-        home,
+        runs: runFiles(home),
+        autoShip,
         ship: (change, n, log) => {
           const out = openSync(log, 'a');
           const child = spawn(process.execPath, [join(import.meta.dirname, 'cli.ts'), 'ship', change, '--request', String(n)],
@@ -334,7 +339,7 @@ try {
         },
         say,
       });
-      say(`watcher running in the foreground; it ${shipping(home)}`);
+      say(`watcher running in the foreground; it ${autoShipSummary(autoShip)}`);
       const pass = () => {
         try {
           watching.pass();
@@ -361,8 +366,8 @@ try {
         sessions: (change) => h.sessions(change),
         transcript: (change, session) => h.transcript(change, session),
         activities: () => activities(home),
-        autoShip: () => autoShipRepos(home),
-        setAutoShip: (repo, on) => setAutoShip(home, repo, on),
+        autoShip: () => autoShip.repos(),
+        setAutoShip: (repo, on) => autoShip.set(repo, on),
         requestOutput: (change, n) => h.requestOutput(change, n),
         alive,
         spawn: (argv, output) => {

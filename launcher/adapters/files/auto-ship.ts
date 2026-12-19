@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AutoShipList } from '../../ports/auto-ship.ts';
 
-export const autoShipFile = (home: string) => join(home, 'auto-ship');
+const autoShipFile = (home: string) => join(home, 'auto-ship');
 
-export const autoShipRepos = (home: string): string[] => {
+const autoShipRepos = (home: string): string[] => {
   const file = autoShipFile(home);
   if (!existsSync(file)) return [];
   return readFileSync(file, 'utf8').split('\n').map((line) => line.replace(/#.*/, '').trim()).filter(Boolean);
@@ -12,7 +13,7 @@ export const autoShipRepos = (home: string): string[] => {
 const repoName = /^[a-z0-9][a-z0-9._-]*$/;
 
 // The file is also edited by hand, so a switch keeps its other lines and comments as written.
-export const setAutoShip = (home: string, repo: string, on: boolean) => {
+const setAutoShip = (home: string, repo: string, on: boolean) => {
   if (!repoName.test(repo)) throw new Error(`${repo} is not a repo name`);
   const file = autoShipFile(home);
   const lines = existsSync(file) ? readFileSync(file, 'utf8').replace(/\n$/, '').split('\n') : [];
@@ -24,7 +25,8 @@ export const setAutoShip = (home: string, repo: string, on: boolean) => {
   renameSync(`${file}.tmp`, file);
 };
 
-export const shipping = (home: string) => {
-  const repos = autoShipRepos(home);
-  return repos.length > 0 ? `ships ${repos.join(', ')}` : `ships the repos ${autoShipFile(home)} lists, and it lists none`;
-};
+export const autoShipList = (home: string): AutoShipList => ({
+  repos: () => autoShipRepos(home),
+  set: (repo, on) => setAutoShip(home, repo, on),
+  file: autoShipFile(home),
+});

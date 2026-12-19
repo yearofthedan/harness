@@ -1,13 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { BrokerState, BrokerHost } from './ports/broker.ts';
-import { brokerPort, gatewayName, gatewayPort } from './domain/addresses.ts';
-import { stepPrefix } from './app/harness.ts';
-import type { Image } from './ports/images.ts';
-import type { GatewaySpec, Runtime } from './ports/runtime.ts';
+import type { BrokerState, BrokerHost } from '../../ports/broker.ts';
+import { brokerPort, gatewayName, gatewayPort } from '../../domain/addresses.ts';
+import { stepPrefix } from '../wording.ts';
+import type { Image } from '../../ports/images.ts';
+import type { GatewaySpec, Runtime } from '../../ports/runtime.ts';
 
 type GatewaySetup = {
-  home: string;
+  gatewayFolder: string;
   runtime: Runtime;
   host: BrokerHost;
   versions: () => { omp: string; bun: string };
@@ -40,8 +38,8 @@ const pollUntil = async (wait: (ms: number) => Promise<void>, check: () => Promi
   return false;
 };
 
-const brokerState = async (host: BrokerHost, pidFile: string): Promise<BrokerState> => {
-  const recorded = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : undefined;
+const brokerState = async (host: BrokerHost): Promise<BrokerState> => {
+  const recorded = host.pid.recorded();
   if (recorded && host.isBroker(recorded)) return { state: 'harness', pid: recorded };
   if (await host.listening(brokerPort)) return { state: 'other', pid: host.holder(brokerPort) };
   return { state: 'none' };
@@ -74,7 +72,7 @@ const gatewayChange = ({ state, current, startMissing }: { state?: string; curre
 };
 
 const gatewaySpec = (
-  { worker, host, hostName, home }: GatewaySetup, { version, omp, bun }: { version: string; omp: string; bun: string },
+  { worker, host, hostName, gatewayFolder }: GatewaySetup, { version, omp, bun }: { version: string; omp: string; bun: string },
 ): GatewaySpec => ({
   name: gatewayName,
   image: worker.ref,
@@ -82,7 +80,7 @@ const gatewaySpec = (
   version,
   env: { HOME: '/tmp', OMP_AUTH_BROKER_URL: `http://${hostName}:${brokerPort}` },
   secrets: { OMP_AUTH_BROKER_TOKEN: host.brokerToken() },
-  mounts: [`${join(home, 'gateway')}:/gateway:ro`],
+  mounts: [`${gatewayFolder}:/gateway:ro`],
   argv: [...withoutProxy, `PATH=/opt/tools/omp-${omp}-bun-${bun}/bin:/usr/local/bin:/usr/bin:/bin`,
     'omp', 'auth-gateway', 'serve', '--bind', `0.0.0.0:${gatewayPort}`, '--clients', '/gateway/clients.json'],
 });
@@ -93,18 +91,16 @@ const ensureImagesAndProxy = ({ worker, proxy, context, say }: GatewaySetup, run
   if (runtime.ensureProxy(proxy.ref) === 'replaced') say('harness-proxy replaced: it ran an older image');
 };
 
-type BrokerPaths = { pidFile: string; log: string };
-
-const brokerControl = ({ home, host, say }: GatewaySetup, { pidFile, log }: BrokerPaths, until: Poll) => {
-  const state = () => brokerState(host, pidFile);
+const brokerControl = ({ host, say }: GatewaySetup, until: Poll) => {
+  const state = () => brokerState(host);
+  const log = host.log;
 
   const start = async () => {
     const found = await state();
     if (found.state === 'harness') return say(`broker already running, pid ${found.pid}`);
     if (found.state === 'other') throw new Error(heldBy(found.pid));
-    mkdirSync(home, { recursive: true });
-    const pid = host.spawnBroker(log);
-    writeFileSync(pidFile, `${pid}\n`);
+    const pid = host.spawnBroker();
+    host.pid.record(pid);
     if (!await until(() => host.brokerHealthy(), brokerTries)) {
       throw new Error(`the broker did not answer on 127.0.0.1:${brokerPort} within ${brokerTries * pollMs / 1000} seconds; its log is ${log}`);
     }
@@ -120,7 +116,7 @@ const brokerControl = ({ home, host, say }: GatewaySetup, { pidFile, log }: Brok
     } else {
       say(found.state === 'other' ? heldBy(found.pid, '') : 'broker was not running');
     }
-    rmSync(pidFile, { force: true });
+    host.pid.forget();
   };
 
   return { state, start, stop };
@@ -167,8 +163,7 @@ const gatewayContainer = (setup: GatewaySetup, until: Poll) => {
 export const gatewayControl = (setup: GatewaySetup) => {
   const wait = setup.wait ?? sleep;
   const until: Poll = (check, tries) => pollUntil(wait, check, tries);
-  const paths = { pidFile: join(setup.home, 'broker.pid'), log: join(setup.home, 'broker.log') };
-  const broker = brokerControl(setup, paths, until);
+  const broker = brokerControl(setup, until);
   const gateway = gatewayContainer(setup, until);
 
   return {
@@ -190,7 +185,7 @@ export const gatewayControl = (setup: GatewaySetup) => {
     },
 
     async status(): Promise<string[]> {
-      return [brokerStatusLine(await broker.state(), paths.log), gateway.statusLine()];
+      return [brokerStatusLine(await broker.state(), setup.host.log), gateway.statusLine()];
     },
   };
 };

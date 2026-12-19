@@ -15,6 +15,8 @@ export type RunStore = {
   logShip(id: ChangeId, ship: Ship): void;
   requests(id: ChangeId): ShipRequest[];
   requestOutput(id: ChangeId, n: number): string | undefined;
+  clearRequestLog(id: ChangeId, n: number): string;
+  noteWatched(id: ChangeId, at: number): void;
   acceptRequest(id: ChangeId, n: number): { done: boolean; bundled: boolean };
   answer(id: ChangeId, n: number, body: Record<string, unknown>): void;
   headBundle(id: ChangeId): string;

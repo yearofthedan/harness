@@ -1,17 +1,16 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { WatchHost } from './ports/watcher.ts';
-import { shipping } from './adapters/files/auto-ship.ts';
+import type { AutoShipList } from '../../ports/auto-ship.ts';
+import type { WatchHost } from '../../ports/watcher.ts';
 
-const recordedPid = (pidFile: string): number | undefined =>
-  existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) || undefined : undefined;
+export const autoShipSummary = (list: AutoShipList) => {
+  const repos = list.repos();
+  return repos.length > 0 ? `ships ${repos.join(', ')}` : `ships the repos ${list.file} lists, and it lists none`;
+};
 
-export const watchControl = (home: string, host: WatchHost, say: (line: string) => void) => {
-  const pidFile = join(home, 'watch.pid');
-  const log = join(home, 'watch.log');
+export const watchControl = (host: WatchHost, list: AutoShipList, say: (line: string) => void) => {
+  const { log } = host;
 
   const running = (): number | undefined => {
-    const pid = recordedPid(pidFile);
+    const pid = host.pid.recorded();
     return pid !== undefined && host.isWatcher(pid) ? pid : undefined;
   };
 
@@ -43,20 +42,19 @@ export const watchControl = (home: string, host: WatchHost, say: (line: string) 
         if (!quiet) say(`watcher already running, pid ${pid}`);
         return;
       }
-      mkdirSync(home, { recursive: true });
-      const started = host.spawnWatcher(log);
-      writeFileSync(pidFile, `${started}\n`);
-      say(`watcher running, pid ${started}, log ${log}; it ${shipping(home)}`);
+      const started = host.spawnWatcher();
+      host.pid.record(started);
+      say(`watcher running, pid ${started}, log ${log}; it ${autoShipSummary(list)}`);
     },
 
     async down() {
       await stopRunning();
-      rmSync(pidFile, { force: true });
+      host.pid.forget();
     },
 
     status(): string {
       const pid = running();
-      return pid === undefined ? 'watcher not running' : `watcher running, pid ${pid}, log ${log}; it ${shipping(home)}`;
+      return pid === undefined ? 'watcher not running' : `watcher running, pid ${pid}, log ${log}; it ${autoShipSummary(list)}`;
     },
   };
 };

@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { Activity } from './adapters/files/activity.ts';
-import { stepPrefix, type Worker } from './app/harness.ts';
-import { homePage, requestPage } from './dashboard-page.ts';
+import type { Activity } from './domain/activity.ts';
+import type { Worker } from './app/workers/harness.ts';
+import { homePage, plainLines, requestPage } from './dashboard-page.ts';
 
 type DashboardSetup = {
   token: string;
@@ -99,9 +99,6 @@ const launcher = (spawn: DashboardSetup['spawn']) => {
   };
   return { launch, outputOf: (pid: number) => outputs.get(pid) };
 };
-
-const plainLines = (activity: Activity) =>
-  activity.lines.filter((line) => !line.text.startsWith(stepPrefix)).map((line) => line.text).join('\n');
 
 const renderHome = async (setup: DashboardSetup, output: (pid: number) => string | undefined, now: number) => {
   const workers = setup.workers();

@@ -1,5 +1,9 @@
+import type { PidRecord } from './process.ts';
+
 export type BrokerHost = {
-  spawnBroker(log: string): number;
+  spawnBroker(): number;
+  log: string;
+  pid: PidRecord;
   isBroker(pid: number): boolean;
   stopBroker(pid: number): Promise<void>;
   listening(port: number): Promise<boolean>;
