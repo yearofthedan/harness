@@ -14,6 +14,11 @@ const relayLabel = 'harness.relay';
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
 const versionLabel = 'harness.version';
 
+// A tmux killed with its container never turns off the modes it set, and the terminal then types an escape code for
+// every mouse move. These turn off mouse reporting (1000, 1002, 1003, 1006), focus events (1004) and bracketed paste
+// (2004), and show the cursor (25); each is a no-op after a detach, where tmux has turned them off itself.
+const terminalModesOff = '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h';
+
 const tryDocker = (commands: Commands, args: string[], options: RunOptions = { quiet: true }): boolean => {
   try {
     commands.run('docker', args, options);
@@ -143,7 +148,11 @@ export const docker = (commands: Commands): Runtime => ({
     return tryDocker(commands, ['exec', container, ...argv], { terminal: true });
   },
   attach(container) {
-    commands.run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
+    try {
+      commands.run('docker', ['exec', '-it', '-e', 'TERM=xterm-256color', container, 'tmux', 'attach', '-t', 'omp'], { terminal: true });
+    } finally {
+      if (process.stdout.isTTY) process.stdout.write(terminalModesOff);
+    }
   },
   remove(container, options = {}) {
     commands.run('docker', ['rm', '-f', container], { quiet: true });

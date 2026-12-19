@@ -63,6 +63,11 @@ const shipAndReport = ({ runs, ship, say, notify }: WatchSetup, { id: changeId, 
   const log = runs.clearRequestLog(changeId, n);
   return ship(id, n, log).done.then(() => {
     const answer = answerOf(runs, changeId, n);
+    const history = runs.exists(changeId) ? undefined : runs.history(changeId);
+    if (answer === undefined && history !== undefined) {
+      say(`${id} request ${n}: done; its worker is retired and its history is in ${history}`);
+      return 'answered';
+    }
     if (answer === undefined) {
       say(`${id} request ${n} ended without an answer; ship's output is in ${log}, and the watcher tries it again in a minute.`);
       return 'unanswered';

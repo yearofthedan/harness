@@ -21,6 +21,7 @@ export const runFiles = (home: string): RunStore => {
   const candidateBundle = (id: ChangeId) => join(dir(id), 'candidate.bundle');
   const named = ({ repo, change }: ChangeId) => `${repo}/${change}`;
   const shared = ({ repo, change }: ChangeId) => join(home, 'shared', repo, change);
+  const historyDir = ({ repo, change }: ChangeId) => join(home, 'history', repo, change);
 
   return {
     changes: () => folders(runs).flatMap((repo) => folders(join(runs, repo)).map((change) => ({ repo, change })))
@@ -85,12 +86,14 @@ export const runFiles = (home: string): RunStore => {
     holdingShipLock: (id, work) => holdingShipLock(dir(id), named(id), work),
 
     keepHistory(id, agent) {
-      const history = join(home, 'history', id.repo, id.change);
+      const history = historyDir(id);
       mkdirSync(history, { recursive: true });
       if (agent.length > 0) writeFileSync(join(history, 'agent.tar'), agent);
       if (existsSync(logFile(id))) copyFileSync(logFile(id), join(history, 'log.jsonl'));
       return history;
     },
+
+    history: (id) => existsSync(historyDir(id)) ? historyDir(id) : undefined,
 
     remove(id) {
       rmSync(dir(id), { recursive: true, force: true });

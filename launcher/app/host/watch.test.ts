@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -106,6 +106,21 @@ describe('watcher', () => {
     finish();
     await settle();
     assert.deepEqual(notified, ['warp/a is stuck: rebase onto main 91ab2e4 conflicts in notes.md']);
+  });
+});
+
+describe('a done request whose ship retired the worker', () => {
+  it('reports done from the kept history, since retiring removes the run and its answer', async () => {
+    const { home, w, run, request, said, finish } = setup();
+    const dir = run('warp', 'a');
+    request(dir, 1, 100);
+    w.pass();
+    rmSync(dir, { recursive: true });
+    mkdirSync(join(home, 'history', 'warp', 'a'), { recursive: true });
+    finish(false);
+    await settle();
+    await settle();
+    assert.equal(said.at(-1), `warp/a request 1: done; its worker is retired and its history is in ${join(home, 'history', 'warp', 'a')}`);
   });
 });
 

@@ -26,5 +26,6 @@ export type RunStore = {
   removeCandidateBundle(id: ChangeId): void;
   holdingShipLock<T>(id: ChangeId, work: () => T): T;
   keepHistory(id: ChangeId, agent: Buffer): string;
+  history(id: ChangeId): string | undefined;
   remove(id: ChangeId): void;
 };

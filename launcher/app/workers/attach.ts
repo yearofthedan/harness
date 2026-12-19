@@ -4,12 +4,19 @@ import { listen, ompRunning, startIfStopped, toolsDir } from './worker-container
 
 export const attach = (setup: Setup, id: string) => {
   const { runtime } = setup;
-  const { record, container } = load(setup, id);
-  if (startIfStopped(setup, `${record.repo}/${record.change}`, container)) {
+  const { record, changeId, container } = load(setup, id);
+  const named = `${record.repo}/${record.change}`;
+  if (startIfStopped(setup, named, container)) {
     listen(setup, container, record.ports ?? []);
     step(setup, `restarting omp ${record.tools.omp} on its session`);
     runtime.stream(container, ['harness-session', record.session, toolsDir(record.tools)]);
     ompRunning(setup, id, container);
   }
-  runtime.attach(container);
+  try {
+    runtime.attach(container);
+  } catch (error) {
+    const history = runtime.state(container) === undefined ? setup.runs.history(changeId) : undefined;
+    if (history === undefined) throw error;
+    setup.say(`${named} is done; its worker is retired and its history is in ${history}`);
+  }
 };

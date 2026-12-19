@@ -826,6 +826,26 @@ describe('attach', () => {
     assert.deepEqual(runtime.attached, ['harness-repo-a']);
   });
 
+  it('says the change is done when a done ship retires the worker during the attach', () => {
+    const { h, remote, runtime, said, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    runtime.attach = () => {
+      h.retire('a');
+      throw new Error('docker exec -it harness-repo-a tmux attach -t omp exited with 137');
+    };
+    h.attach('a');
+    assert.equal(said.at(-1), `repo/a is done; its worker is retired and its history is in ${join(home, 'history/repo/a')}`);
+  });
+
+  it('rethrows an attach failure while the worker is still there', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    runtime.attach = () => {
+      throw new Error('docker exec -it harness-repo-a tmux attach -t omp exited with 1');
+    };
+    assert.throws(() => h.attach('a'), /exited with 1/);
+  });
+
   it('names discard when the worker container is gone', () => {
     const { h, remote, runtime } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
