@@ -1,0 +1,14 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/warp$/"],
+      "matchStrings": ["npx --yes (?<depName>@yearofthedan/warp)@(?<currentValue>[^\\s]+)"],
+      "datasourceTemplate": "npm"
+    }
+  ]
+}
