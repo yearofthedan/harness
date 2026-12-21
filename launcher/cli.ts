@@ -41,6 +41,8 @@ const usage = `usage: harness <command> [arguments] [options]
   attach <repo>/<change>                      starts a stopped worker and its omp session first
   refresh <repo>/<change>
   list
+  settings                                    open the omp settings every worker gets, models included, in $VISUAL or
+                                              $EDITOR
   gateway up|down|status                      also starts, stops and reports the watcher
   upgrade                                     pull the harness's own checkout, then bring images, proxy and gateway
                                               up to date
@@ -139,7 +141,7 @@ const seedSettings = (): string => {
   }
 };
 
-const workerSettings = () => {
+const settingsFile = () => {
   const file = join(home, 'omp', 'config.yml');
   if (!existsSync(file)) {
     const seed = seedSettings();
@@ -150,7 +152,19 @@ const workerSettings = () => {
     say(`${file} holds the omp settings every worker gets; ${seed
       ? 'it starts from the worker-safe part of your own omp settings' : 'it starts empty'}`);
   }
-  return readFileSync(file, 'utf8');
+  return file;
+};
+
+const workerSettings = () => readFileSync(settingsFile(), 'utf8');
+
+const editSettings = () => {
+  const file = settingsFile();
+  const before = readFileSync(file, 'utf8');
+  const editor = process.env.VISUAL || process.env.EDITOR || 'vi';
+  run('sh', ['-c', `${editor} "$1"`, 'sh', file], { terminal: true });
+  say(readFileSync(file, 'utf8') === before
+    ? `${file} is unchanged`
+    : `${file} saved. New workers get it when they start; harness refresh <change> gives it to a running one`);
 };
 
 const hostIdentity = (): Identity | undefined => {
@@ -297,6 +311,9 @@ try {
       break;
     case 'list':
       for (const line of h.list()) console.log(line);
+      break;
+    case 'settings':
+      editSettings();
       break;
     case 'discard':
       h.discard(id, { yes: values.yes });

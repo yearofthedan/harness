@@ -186,6 +186,6 @@ root:
             description: 'Tests for the dashboard and the CLI'
             files: '*.test.ts'
             of: [self]
-            dependencies: [domain, 'node:assert', 'node:child_process', 'node:path', 'node:test']
+            dependencies: [domain, 'node:assert', 'node:child_process', 'node:fs', 'node:os', 'node:path', 'node:test']
   test:
     ruleset: [warp:test]
