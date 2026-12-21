@@ -19,8 +19,7 @@ plugin() {
 plugin ponytail ponytail@ponytail
 plugin snippets dev-skills@snippets
 plugin snippets dev-mainline@snippets
-# why: a worker started by a launcher in the snippets repo has this plugin from there, and omp installs only one plugin of a name.
-# until: no worker lists harness-worker@snippets in omp plugin list.
+# shortcut: replaces a copy installed from the snippets marketplace, remove when no worker lists harness-worker@snippets
 if omp plugin list --json | grep -qF '"harness-worker@snippets"'; then
   omp plugin uninstall harness-worker@snippets
 fi
