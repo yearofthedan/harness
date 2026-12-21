@@ -8,7 +8,7 @@ export type Git = {
   archive(mirror: string, rev: string): Buffer;
   cloneOnBranch(mirror: string, dir: string, branch: string, base: string): void;
   verifyBundle(mirror: string, bundle: string): void;
-  bundleHead(bundle: string): string;
+  bundleHead(mirror: string, bundle: string): string;
   rebaseOntoMain(mirror: string, bundle: string, dir: string): Candidate;
   bundleCandidate(dir: string, file: string): void;
   keepCandidate(mirror: string, bundle: string, change: string): void;

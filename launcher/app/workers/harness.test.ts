@@ -26,10 +26,10 @@ Object.assign(process.env, identity);
 
 const git = (cwd: string, ...args: string[]) => read('git', args, { cwd });
 
-const origin = (root: string): string => {
+const origin = (root: string, objectFormat: 'sha1' | 'sha256'): string => {
   const work = join(root, 'origin-work');
   mkdirSync(work);
-  git(work, 'init', '--quiet', '--initial-branch', 'main');
+  git(work, 'init', '--quiet', '--initial-branch', 'main', '--object-format', objectFormat);
   writeFileSync(join(work, 'notes.md'), 'one\n');
   writeFileSync(join(work, 'do'), '#!/bin/sh\ngrep -qv broken notes.md\n');
   chmodSync(join(work, 'do'), 0o755);
@@ -174,10 +174,10 @@ const localRuntime = (root: string): LocalRuntime => {
   };
 };
 
-const machine = (answers: boolean[] = []) => {
+const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha1') => {
   const author: { current: Identity | undefined } = { current: { name: 'Dan', email: 'dan@example.com' } };
   const root = mkdtempSync(join(tmpdir(), 'harness-test-'));
-  const remote = origin(root);
+  const remote = origin(root, objectFormat);
   const runtime = localRuntime(root);
   const said: string[] = [];
   const home = join(root, 'home');
@@ -603,18 +603,20 @@ const answered = (home: string, n: number, change = 'a') =>
   JSON.parse(readFileSync(join(home, 'runs/repo', change, 'in', `${n}.json`), 'utf8'));
 
 describe('a request from the worker', () => {
-  it('ships the bundle the worker sent and answers in in/', () => {
-    const { h, remote, commit, work, home, runtime } = machine();
-    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
-    commit('a', 'two\n');
-    send(work('a'), join(home, 'runs/repo/a'), 1);
-    assert.equal(h.ship('a', { request: 1 }), true);
-    assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
-    const answer = answered(home, 1);
-    assert.equal(answer.result, 'shipped');
-    assert.equal(answer.commit, git(remote, 'rev-parse', 'main'));
-    assert.ok(runtime.containers.has('harness-repo-a'));
-  });
+  for (const objectFormat of ['sha1', 'sha256'] as const) {
+    it(`ships the bundle the worker of a ${objectFormat} repo sent and answers in in/`, () => {
+      const { h, remote, commit, work, home, runtime } = machine([], objectFormat);
+      h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+      commit('a', 'two\n');
+      send(work('a'), join(home, 'runs/repo/a'), 1);
+      assert.equal(h.ship('a', { request: 1 }), true);
+      assert.equal(git(remote, 'show', 'main:notes.md'), 'two');
+      const answer = answered(home, 1);
+      assert.equal(answer.result, 'shipped');
+      assert.equal(answer.commit, git(remote, 'rev-parse', 'main'));
+      assert.ok(runtime.containers.has('harness-repo-a'));
+    });
+  }
 
   it('answers a failed check with its reason', () => {
     const { h, remote, commit, work, home } = machine();

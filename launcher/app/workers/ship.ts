@@ -130,8 +130,8 @@ const request = (setup: Setup, id: string, n: number): { head: string; done: boo
   }
   const bundle = setup.runs.headBundle(changeId);
   setup.git.verifyBundle(mirror, bundle);
-  const head = setup.git.bundleHead(bundle);
-  if (!/^[0-9a-f]{40}$/.test(head)) throw new Error(`${id} request ${n}'s bundle has no HEAD`);
+  const head = setup.git.bundleHead(mirror, bundle);
+  if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) throw new Error(`${id} request ${n}'s bundle has no HEAD`);
   return { head, done };
 };
 

@@ -34,7 +34,7 @@ export const hostGit = ({ run, read }: Commands, home: string): Git => {
       git(['-C', mirror, 'bundle', 'verify', '--quiet', bundle]);
     },
 
-    bundleHead: (bundle) => git(['bundle', 'list-heads', bundle, 'HEAD']).split(' ')[0] ?? '',
+    bundleHead: (mirror, bundle) => git(['-C', mirror, 'bundle', 'list-heads', bundle, 'HEAD']).split(' ')[0] ?? '',
 
     rebaseOntoMain(mirror, bundle, dir): Candidate {
       git(['clone', '--quiet', mirror, dir]);
