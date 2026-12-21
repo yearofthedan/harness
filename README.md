@@ -26,10 +26,12 @@ Each worker image is the repo's own environment with the harness layer on top. T
 `.omp/config.yml`. Worker tokens may call the models in [`gateway/models.json`](gateway/models.json), and a worker's
 omp routes each provider named there through the gateway under that provider's own name.
 
-Your omp settings for workers live in `~/.harness/omp/config.yml`, and the file is yours to edit. The first `start`
-creates it from the groups of your own omp settings that [`omp-settings.json`](omp-settings.json) lists, which are the
-ones that work in a container; credentials, host paths and speech stay on the host. Every worker gets the file as its
-omp config, under the overlay, and `harness refresh <change>` gives a running worker your edits.
+Your omp settings for workers, their models included, live in `~/.harness/omp/config.yml`. `harness settings` opens the
+file in `$VISUAL` or `$EDITOR` (`vi` when neither is set); an editor that returns at once needs its wait flag, such as
+`code --wait`. The first `start` or `settings` creates the file from the groups of your own omp settings that
+[`omp-settings.json`](omp-settings.json) lists, which are the ones that work in a container; credentials, host paths and
+speech stay on the host. Every worker gets the file as its omp config, under the overlay, and
+`harness refresh <change>` gives a running worker your edits.
 
 A worker commits as you: `start` and `refresh` copy your host's git `user.name` and `user.email` into the worker
 checkout's git config, and both refuse while either is unset.
