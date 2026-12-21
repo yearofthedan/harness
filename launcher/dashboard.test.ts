@@ -4,7 +4,7 @@ import type { Activity } from './domain/activity.js';
 import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './app/workers/harness.ts';
 
-const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
+const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' };
 const ship = { at: '2026-12-17T09:21:40Z', head: 'h', target: 'main', main: 'm', result: 'shipped' as const, commit: 'e81f03a9' };
 const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
 const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
@@ -66,6 +66,13 @@ describe('dashboard', () => {
     assert.equal((await ask('GET', '/?token=wrong', { headers: { cookie: 'harness_token=wrong' } })).status, 403);
   });
 
+  it('shows a worker whose record names no harness version', async () => {
+    const { harness: _, ...recorded } = tools;
+    const body = String((await board([], [], [{ ...running, tools: recorded }]).ask('GET', '/')).body);
+    assert.match(body, /snippets fed4321/);
+    assert.doesNotMatch(body, /<br>harness /);
+  });
+
   it('answers only to its own host name, so another site cannot rebind to it', async () => {
     const { ask } = board();
     assert.equal((await ask('GET', '/', { headers: { host: 'evil.example:7777' } })).status, 421);
@@ -77,7 +84,7 @@ describe('dashboard', () => {
     assert.match(body, /<a href="http:\/\/127\.0\.0\.1:4173">/);
     assert.match(body, /2 hours ago/);
     assert.match(body, /omp 19\.6\.1/);
-    assert.match(body, /snippets fed4321/);
+    assert.match(body, /snippets fed4321<br>harness 9876abc/);
     assert.match(body, /refreshed 1×/);
     assert.match(body, /old image: refresh moves it/);
     assert.match(body, /killed for lack of memory/);

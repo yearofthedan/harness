@@ -1,4 +1,8 @@
-export type Tools = { omp: string; bun: string; ponytail: string; snippets: string };
+export type Tools = { omp: string; bun: string; ponytail: string; snippets: string; harness: string };
+
+// why: a run started by a launcher in the snippets repo has no harness version in its record.
+// until: every tools and toolHistory entry in the run.json files under ~/.harness/runs has harness.
+export type RecordedTools = Omit<Tools, 'harness'> & { harness?: string };
 
 export type Forward = { port: number; host: number };
 
@@ -10,8 +14,8 @@ export type RunRecord = {
   layer?: string;
   ports?: Forward[];
   session: string;
-  tools: Tools;
-  toolHistory: Tools[];
+  tools: RecordedTools;
+  toolHistory: RecordedTools[];
   state: 'running' | 'stuck';
   stuck?: string;
   failures?: number;

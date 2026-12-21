@@ -9,7 +9,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 
 | Part | Runs | Holds |
 | --- | --- | --- |
-| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the Ponytail and snippets plugins, its own gateway token |
+| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the Ponytail, snippets and harness plugins, its own gateway token |
 | `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888 |
 | `harness-<repo>-<change>-port-<port>`, one per forwarded port | Container on `harness` and the default network | Publishes the worker's port on the Mac's 127.0.0.1 |
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
@@ -40,17 +40,19 @@ These are installed when a worker starts, so they stay current without an image 
   version pair into the `harness-tools` volume, which workers mount read-only;
 - Ponytail and the snippets repo at the refs `tools.json` names (`latest` is the default branch), from mirrors under
   `~/.harness/tools/`; each is registered as a local marketplace, and from snippets a worker installs
-  `dev-skills@snippets`, `dev-mainline@snippets` and `harness-worker@snippets`;
+  `dev-skills@snippets` and `dev-mainline@snippets`;
+- [`harness-worker`](plugin/package.json), from the commit the host's harness checkout is on, so a worker's requests match the
+  launcher that started or last refreshed it;
 - whatever the environment's `postCreateCommand` installs, such as the repo's dependencies. Three shared volumes keep a
   pnpm install fast: `harness-pnpm-store` holds the packages, `harness-corepack` the pnpm version the repo's
   `packageManager` names, and `harness-pnpm-cache` pnpm's metadata, which records a lockfile already checked against its
   supply-chain policies.
 
-`run.json` records the omp, Bun, Ponytail and snippets versions each worker used, in order.
+`run.json` records the omp, Bun, Ponytail, snippets and harness versions each worker used, in order.
 
 `refresh` first fetches the repo's mirror, so `git fetch origin` in the worker then sees `main` as of the refresh. It
 builds the environment from `main` again and runs its `postCreateCommand`, then brings the worker to the versions
-`tools.json` resolves to now. The checkout, its uncommitted edits and the token stay. omp restarts on the worker's own
+a new worker would get. The checkout, its uncommitted edits and the token stay. omp restarts on the worker's own
 session id (`--session-id`), so the conversation carries on, and omp migrates older session files forward. A turn in
 progress is cut off, so refresh between turns. A worker whose image is no longer the current one, because the
 environment on `main` or the harness layer changed, moves to the current one: its container is replaced, and its
@@ -108,7 +110,8 @@ colima start --runtime docker
 ```
 
 ```sh
-./do harness-setup                      # once: links harness into ~/.local/bin, starts an empty client list
+git clone https://github.com/yearofthedan/harness ~/code/harness && cd ~/code/harness
+./do setup                              # once: links harness into ~/.local/bin, starts an empty client list
 harness gateway up                      # builds the images, starts the broker on the host and the gateway container
 ```
 
@@ -123,7 +126,7 @@ The gateway runs on the default environment's worker image. Running workers are 
 dashboard mark one built on an older harness layer, and `refresh` moves it. They also mark a worker that lost a process
 for lack of memory, and one whose container has stopped.
 
-`harness upgrade` pulls this checkout of snippets (fast-forward only) and then does the same catch-up.
+`harness upgrade` pulls the harness's own checkout (fast-forward only) and then does the same catch-up.
 
 The broker stays on the host because it holds your provider accounts, and its OAuth refreshes write to your own
 `~/.omp`. `gateway up` starts it in the background, records its pid in `~/.harness/broker.pid` and logs to
@@ -147,7 +150,7 @@ cd ~/code/warp && harness start         # worker warp/hopeful-otter: the repo fr
 harness list
 harness attach hopeful-otter            # the worker's omp runs in tmux; detach with C-b d, scroll with the trackpad
                                         # starts a stopped worker and its omp session first
-harness refresh hopeful-otter           # environment from main, latest tools.json versions, omp on the same session
+harness refresh hopeful-otter           # environment from main, current tools and plugins, omp on the same session
 harness ship hopeful-otter              # rebase its commits onto main, check them, push them to main; it keeps running
 harness ship hopeful-otter --branch 274-fix-export-surface   # or push them to a branch of that name
 harness discard hopeful-otter           # drops the change: worker, token and record; asks first if work would be lost
@@ -251,7 +254,7 @@ The folder's path names the worker each incident came from.
 - whether the broker, gateway and watcher are running;
 - a switch per repo that adds it to or removes it from the auto-ship list
   ([Shipping from the worker](#shipping-from-the-worker));
-- for each change: its state, how long its container has run, the omp, Bun, Ponytail and snippets versions it runs and
+- for each change: its state, how long its container has run, the omp, Bun, Ponytail, snippets and harness versions it runs and
   how often it was refreshed, its ships so far, and why it is stuck if it is, with the `harness attach` command to
   inspect it;
 - each change's latest requests with their answers, each linking to what `harness ship` printed, and the live output of
@@ -270,5 +273,5 @@ this page can start it.
 
 ## Tests
 
-`node --test 'harness/launcher/**/*.test.ts'` runs the domain's unit tests, and runs the launcher against real git and a local stand-in for the container
-runtime.
+`./do check` runs the tests and then warp against [`warp.yaml`](warp.yaml), as CI does. The tests cover the domain, the
+worker plugin and `./do setup`, and run the launcher against real git and a local stand-in for the container runtime.

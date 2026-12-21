@@ -26,9 +26,9 @@ const escape = (value: string) =>
 const hiddenToken = (token: string) => `<input type="hidden" name="token" value="${token}">`;
 
 const shortTools = (worker: Worker) => {
-  const { omp, bun, ponytail, snippets } = worker.tools;
+  const { omp, bun, ponytail, snippets, harness } = worker.tools;
   return `omp ${escape(omp)}<br>bun ${escape(bun)}<br>ponytail ${escape(ponytail.slice(0, 7))}<br>`
-    + `snippets ${escape(snippets.slice(0, 7))}`;
+    + `snippets ${escape(snippets.slice(0, 7))}${harness === undefined ? '' : `<br>harness ${escape(harness.slice(0, 7))}`}`;
 };
 
 const requestLink = (worker: Worker, n: number, text: string) =>

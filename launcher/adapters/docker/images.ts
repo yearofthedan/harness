@@ -7,7 +7,7 @@ const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true 
   entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]).sort();
 
 export const image = (root: string, name: 'worker' | 'proxy' | 'default'): Image => {
-  const dir = join(root, 'harness', 'image', name);
+  const dir = join(root, 'image', name);
   const hash = createHash('sha256');
   for (const file of files(dir)) hash.update(`${relative(dir, file)}\0`).update(readFileSync(file)).update('\0');
   return {

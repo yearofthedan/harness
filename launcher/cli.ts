@@ -42,7 +42,8 @@ const usage = `usage: harness <command> [arguments] [options]
   refresh <repo>/<change>
   list
   gateway up|down|status                      also starts, stops and reports the watcher
-  upgrade                                     pull snippets, then bring images, proxy and gateway up to date
+  upgrade                                     pull the harness's own checkout, then bring images, proxy and gateway
+                                              up to date
   doctor
   ship <repo>/<change> [--branch <name>]      rebase the worker's commits onto main, check them, and push them to main or
                                               the branch; the worker keeps running
@@ -90,7 +91,7 @@ const say = (line: string) => {
   console.log(line);
   activity?.say(line);
 };
-const root = join(import.meta.dirname, '..', '..');
+const root = join(import.meta.dirname, '..');
 const layer = image(root, 'worker');
 const proxyImage = image(root, 'proxy');
 const environment = environments({
@@ -98,16 +99,22 @@ const environment = environments({
   scratch: () => mkdtempSync(join(tmpdir(), 'harness-environment-')),
 });
 const workerImage = { ref: environment.defaultImage, ensure: environment.ensureDefault };
-const wanted: Tools = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
-const sources: Record<Plugin, { url: string; paths: string[] }> = {
+const wanted: Omit<Tools, 'harness'> = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
+type FetchedPlugin = Exclude<Plugin, 'harness'>;
+const sources: Record<FetchedPlugin, { url: string; paths: string[] }> = {
   ponytail: { url: 'https://github.com/DietrichGebert/ponytail', paths: [] },
-  snippets: { url: 'https://github.com/yearofthedan/snippets', paths: ['.claude-plugin', 'plugins', 'harness/plugin'] },
+  snippets: { url: 'https://github.com/yearofthedan/snippets', paths: ['.claude-plugin', 'plugins'] },
 };
-const mirror = (plugin: Plugin) => join(home, 'tools', `${plugin}.git`);
+const mirror = (plugin: FetchedPlugin) => join(home, 'tools', `${plugin}.git`);
+const archive = (plugin: Plugin, ref: string) => {
+  const [repository, paths] = plugin === 'harness'
+    ? [root, ['.claude-plugin', 'plugin']] : [mirror(plugin), sources[plugin].paths];
+  return run('git', ['-C', repository, 'archive', '--format=tar', ref, ...paths]);
+};
 const npmVersion = (pkg: string, version: string) =>
   version === 'latest' ? read('npm', ['view', `${pkg}@latest`, 'version']) : version;
 
-const commit = (plugin: Plugin, version: string): string => {
+const commit = (plugin: FetchedPlugin, version: string): string => {
   const path = mirror(plugin);
   if (existsSync(path)) run('git', ['-C', path, 'fetch', '--quiet', '--prune', 'origin']);
   else run('git', ['clone', '--quiet', '--mirror', sources[plugin].url, path]);
@@ -120,6 +127,7 @@ const tools = (): Tools => ({
   bun: npmVersion('bun', wanted.bun),
   ponytail: commit('ponytail', wanted.ponytail),
   snippets: commit('snippets', wanted.snippets),
+  harness: read('git', ['-C', root, 'rev-parse', 'HEAD']),
 });
 
 const seedSettings = (): string => {
@@ -137,7 +145,7 @@ const workerSettings = () => {
     const seed = seedSettings();
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, '# omp settings for every harness worker, yours to edit. The harness overlay\n'
-      + '# (harness/image/worker/omp/config.yml in snippets) outranks them. A worker reads this file when it\n'
+      + '# (image/worker/omp/config.yml in the harness repo) outranks them. A worker reads this file when it\n'
       + '# starts; harness refresh <change> gives a running worker your edits.\n' + seed);
     say(`${file} holds the omp settings every worker gets; ${seed
       ? 'it starts from the worker-safe part of your own omp settings' : 'it starts empty'}`);
@@ -158,7 +166,7 @@ const hostIdentity = (): Identity | undefined => {
 const h = harness({
   run,
   tools,
-  archive: (plugin, ref) => run('git', ['-C', mirror(plugin), 'archive', '--format=tar', ref, ...sources[plugin].paths]),
+  archive,
   runtime: docker(commands),
   git: hostGit(commands, home),
   tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
@@ -238,7 +246,7 @@ const probes: Probes = {
       JSON.parse(readFileSync(path, 'utf8'));
       return undefined;
     } catch (error) {
-      return `${path} does not parse (${error instanceof Error ? error.message : error}). Run: ./do harness-setup`;
+      return `${path} does not parse (${error instanceof Error ? error.message : error}). Run: ./do setup`;
     }
   },
   proxy: () => {

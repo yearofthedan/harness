@@ -17,9 +17,9 @@ export const shown = (command: Command) => typeof command === 'string' ? command
 export const pack = (setup: Setup, dir: string) => setup.run('tar', ['-c', '--no-xattrs', '-C', dir, '.']);
 
 export const summary = (tools: Tools) =>
-  `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, snippets ${tools.snippets.slice(0, 7)}`;
+  `omp ${tools.omp}, bun ${tools.bun}, ponytail ${tools.ponytail.slice(0, 7)}, snippets ${tools.snippets.slice(0, 7)}, harness ${tools.harness.slice(0, 7)}`;
 
-export const toolsDir = (tools: Tools) => `omp-${tools.omp}-bun-${tools.bun}`;
+export const toolsDir = (tools: Pick<Tools, 'omp' | 'bun'>) => `omp-${tools.omp}-bun-${tools.bun}`;
 
 export const mounts = (setup: Setup, changeId: ChangeId) => [
   `${setup.git.mirrorPath(changeId.repo)}:/mirror:ro`, `${setup.runs.outbox(changeId)}:/harness/out`,
@@ -59,8 +59,9 @@ export const deliver = (setup: Setup, container: string, tools: Tools, session: 
       setup.archive(plugin, ref));
   unpack('ponytail', tools.ponytail);
   unpack('snippets', tools.snippets);
+  unpack('harness', tools.harness);
   runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/config.yml"'], setup.settings());
-  step(setup, 'Ponytail and snippets plugins, then omp in tmux');
+  step(setup, 'Ponytail, snippets and harness plugins, then omp in tmux');
   runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
 };
 

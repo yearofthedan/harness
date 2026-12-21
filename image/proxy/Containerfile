@@ -1,8 +1,8 @@
 FROM alpine:3.25
 
 RUN apk add --no-cache socat tinyproxy
-COPY harness/image/proxy/tinyproxy.conf /etc/tinyproxy/tinyproxy.conf
-COPY harness/image/proxy/allow /etc/tinyproxy/allow
+COPY image/proxy/tinyproxy.conf /etc/tinyproxy/tinyproxy.conf
+COPY image/proxy/allow /etc/tinyproxy/allow
 
 EXPOSE 8888
 CMD ["tinyproxy", "-d", "-c", "/etc/tinyproxy/tinyproxy.conf"]

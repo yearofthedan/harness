@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-const script = join(import.meta.dirname, 'harness-setup');
+const script = join(import.meta.dirname, 'setup');
 
 const machine = (docker: 'running' | 'stopped' | 'missing') => {
-  const dir = mkdtempSync(join(tmpdir(), 'harness-setup-'));
+  const dir = mkdtempSync(join(tmpdir(), 'setup-'));
   const fail = docker === 'stopped' ? '[ "$1" = info ] && exit 1\n' : '';
   writeFileSync(join(dir, 'docker'), `#!/bin/sh\n${fail}echo "$*" >> "${dir}/calls"\n`);
   chmodSync(join(dir, 'docker'), 0o755);
@@ -19,13 +19,13 @@ const machine = (docker: 'running' | 'stopped' | 'missing') => {
   return { ...run, dir, calls: readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean) };
 };
 
-describe('harness-setup', () => {
+describe('setup', () => {
   it('starts an empty client list and links harness, leaving images to harness gateway up', () => {
     const { status, dir, calls } = machine('running');
     assert.equal(status, 0);
     assert.equal(calls.some((call) => call.startsWith('build')), false);
     assert.equal(readFileSync(join(dir, 'home/gateway/clients.json'), 'utf8'), '{}\n');
-    assert.match(readlinkSync(join(dir, 'bin/harness')), /harness\/launcher\/harness$/);
+    assert.match(readlinkSync(join(dir, 'bin/harness')), /launcher\/harness$/);
   });
 
   it('names the install when the docker CLI is missing', () => {

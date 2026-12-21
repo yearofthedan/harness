@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { ShipRequest } from '../../domain/requests.ts';
-import { type Ship, shipped, type Tools, workerState } from '../../domain/run.ts';
+import { type RecordedTools, type Ship, shipped, workerState } from '../../domain/run.ts';
 import { oomKilledNote, stoppedNote } from '../wording.ts';
 import { load } from './load.ts';
 import type { Setup } from './setup.ts';
@@ -8,7 +8,7 @@ import { agentFiles, link } from './worker-container.ts';
 
 export type Worker = {
   id: string; repo: string; state: string; stuck?: string; ships: Ship[]; requests: ShipRequest[]; age?: string; base: string;
-  tools: Tools; toolHistory: Tools[]; oldImage: boolean; oomKilled: boolean; links: string[];
+  tools: RecordedTools; toolHistory: RecordedTools[]; oldImage: boolean; oomKilled: boolean; links: string[];
 };
 
 export const workers = (setup: Setup): Worker[] => {

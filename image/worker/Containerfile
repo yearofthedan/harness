@@ -9,9 +9,9 @@ RUN command -v apt-get >/dev/null || { echo "the harness layer needs an apt-base
 RUN getent passwd 1000 >/dev/null || useradd --uid 1000 --create-home worker
 RUN git config --system safe.directory /mirror
 
-COPY harness/image/worker/omp /opt/harness/omp
-COPY harness/image/worker/bin /usr/local/bin
-COPY harness/image/worker/tmux.conf /etc/tmux.conf
+COPY image/worker/omp /opt/harness/omp
+COPY image/worker/bin /usr/local/bin
+COPY image/worker/tmux.conf /etc/tmux.conf
 
 RUN mkdir -p /work /opt/tools /pnpm-store /pnpm-cache /corepack \
   && chown 1000:1000 /work /opt/tools /pnpm-store /pnpm-cache /corepack

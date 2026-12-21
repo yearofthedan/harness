@@ -181,7 +181,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
   const runtime = localRuntime(root);
   const said: string[] = [];
   const home = join(root, 'home');
-  const current = { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' };
+  const current = { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' };
   const plugin = join(root, 'ponytail');
   mkdirSync(plugin);
   writeFileSync(join(plugin, 'marketplace.json'), '{}');
@@ -303,15 +303,16 @@ describe('start', () => {
     assert.deepEqual(runtime.installs, [['harness-tools', '1.4.5', '19.5.0']]);
     assert.equal(runtime.sessions[0]?.[1], 'omp-19.5.0-bun-1.4.5');
     const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
-    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba' });
+    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' });
   });
 
-  it('puts the configured Ponytail and snippets into the worker', () => {
+  it('puts the Ponytail, snippets and harness plugins into the worker', () => {
     const { h, remote, runtime } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     const home = join(runtime.containers.get('harness-repo-a') ?? '', 'home');
     assert.ok(existsSync(join(home, 'ponytail/marketplace.json')));
     assert.ok(existsSync(join(home, 'snippets/marketplace.json')));
+    assert.ok(existsSync(join(home, 'harness/marketplace.json')));
   });
 
   it('needs --from the first time it meets a repo', () => {
@@ -343,7 +344,7 @@ describe('start', () => {
       '… the worker commits as Dan <dan@example.com>',
       '… postCreateCommand: true',
       '… omp 19.5.0 and bun 1.4.5 (installed once per version pair)',
-      '… Ponytail and snippets plugins, then omp in tmux',
+      '… Ponytail, snippets and harness plugins, then omp in tmux',
       '… checking omp stays up',
     ]);
   });

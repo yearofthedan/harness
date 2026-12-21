@@ -69,8 +69,8 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
     remove: (container: string) => containers.delete(container),
   } as unknown as Runtime;
   const control = gatewayControl({
-    gatewayFolder: '/home/.harness/gateway', runtime, host, hostName: 'host.lima.internal', context: '/snippets',
-    worker: { ref: 'harness-worker:w1', ensure: () => runtime.ensureImage({ name: 'harness-worker', ref: 'harness-worker:w1', dir: 'w', containerfile: 'w' }, '/snippets') },
+    gatewayFolder: '/home/.harness/gateway', runtime, host, hostName: 'host.lima.internal', context: '/harness',
+    worker: { ref: 'harness-worker:w1', ensure: () => runtime.ensureImage({ name: 'harness-worker', ref: 'harness-worker:w1', dir: 'w', containerfile: 'w' }, '/harness') },
     proxy: { name: 'harness-proxy', ref: 'harness-proxy:p1', dir: 'p', containerfile: 'p' },
     versions: () => ({ ...versions }),
     say: (line) => said.push(line),

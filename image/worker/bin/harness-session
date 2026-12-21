@@ -19,7 +19,12 @@ plugin() {
 plugin ponytail ponytail@ponytail
 plugin snippets dev-skills@snippets
 plugin snippets dev-mainline@snippets
-plugin snippets harness-worker@snippets
+# why: a worker started by a launcher in the snippets repo has this plugin from there, and omp installs only one plugin of a name.
+# until: no worker lists harness-worker@snippets in omp plugin list.
+if omp plugin list --json | grep -qF '"harness-worker@snippets"'; then
+  omp plugin uninstall harness-worker@snippets
+fi
+plugin harness harness-worker@harness
 cd /work
 tmux kill-session -t omp 2>/dev/null || true
 exec tmux new-session -d -s omp -c /work -e "PATH=$PATH" omp --config /opt/harness/omp/config.yml --session-id "$session"

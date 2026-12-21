@@ -8,7 +8,7 @@ import type { Runtime } from '../../ports/runtime.ts';
 import { stepPrefix } from '../wording.ts';
 import type { CheckedEnvironment, Environment } from '../../ports/environment.ts';
 
-export type Plugin = 'ponytail' | 'snippets';
+export type Plugin = 'ponytail' | 'snippets' | 'harness';
 
 export type Identity = { name: string; email: string };
 

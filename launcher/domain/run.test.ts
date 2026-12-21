@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { afterFailure, afterShip, alreadyShipped, leaseFor, retriesRefusedPush, type RunRecord, type Ship, shipped, workerState } from './run.ts';
 
-const tools = { omp: '1', bun: '1', ponytail: 'p', snippets: 's' };
+const tools = { omp: '1', bun: '1', ponytail: 'p', snippets: 's', harness: 'h' };
 const record: RunRecord = {
   repo: 'warp', change: 'calm-otter', base: 'b0', image: 'i', session: 's', tools, toolHistory: [tools], state: 'running',
 };

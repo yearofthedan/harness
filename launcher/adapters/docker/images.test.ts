@@ -8,7 +8,7 @@ import { image } from './images.ts';
 const tree = (files: Record<string, string>) => {
   const root = mkdtempSync(join(tmpdir(), 'harness-images-'));
   for (const [path, content] of Object.entries(files)) {
-    const file = join(root, 'harness/image', path);
+    const file = join(root, 'image', path);
     mkdirSync(join(file, '..'), { recursive: true });
     writeFileSync(file, content);
   }

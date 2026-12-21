@@ -1,11 +1,11 @@
-tsconfig: harness/tsconfig.json
+tsconfig: tsconfig.json
 root:
-  description: 'Agent skills and plugins, and the harness that runs each agent change in its own container'
+  description: 'Runs each agent change in its own container, and ships what the host has checked'
   ruleset: [warp:boundaries, warp:cohesion, warp:coupling]
   modules:
     launcher:
       description: 'The host-side harness command: starts, ships and discards workers, and runs the broker, gateway and dashboard'
-      dir: harness/launcher
+      dir: launcher
       ruleset: { rules: { module-dependencies: { ignore: [domain] } } }
       modules:
         domain:

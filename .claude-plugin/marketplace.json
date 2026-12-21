@@ -1,0 +1,12 @@
+{
+  "name": "harness",
+  "owner": { "name": "yearofthedan" },
+  "metadata": { "description": "The harness's own plugin for its workers" },
+  "plugins": [
+    {
+      "name": "harness-worker",
+      "description": "Lets a harness worker ask the host to ship its branch, and keeps its lessons in the folder it shares with the host",
+      "source": "./plugin"
+    }
+  ]
+}

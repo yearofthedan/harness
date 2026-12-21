@@ -1,9 +1,6 @@
 name: test
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+on: push
 
 jobs:
   check:
@@ -13,4 +10,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - run: ./do
+      - run: ./do check
