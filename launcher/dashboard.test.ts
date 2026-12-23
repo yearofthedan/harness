@@ -54,7 +54,7 @@ const form = (fields: Record<string, string>) => new URLSearchParams(fields).toS
 describe('dashboard', () => {
   it('points a stopped worker to harness attach', async () => {
     const body = String((await board([], [], [stopped]).ask('GET', '/')).body);
-    assert.match(body, /stopped<br><small>harness attach starts it<\/small>/);
+    assert.match(body, /stopped<\/b><br><small>harness attach starts it<\/small>/);
   });
 
   it('trades the printed link for a cookie, and refuses a browser without it', async () => {
@@ -91,7 +91,7 @@ describe('dashboard', () => {
     assert.match(body, /href="\/transcript\?change=warp%2Fhopeful-otter&amp;session=sessions%2F--work--%2F2026_abc\.jsonl"/);
     assert.match(body, /gateway harness-gateway running/);
     assert.match(body, /1 ship, last e81f03a to main at 2026-12-17T09:21:40Z/);
-    assert.match(body, /stuck<br><small>rebase onto main 91ab2e4 conflicts in src\/load\.ts<\/small><br><small>inspect it with <code>harness attach warp\/brave-yak<\/code>/);
+    assert.match(body, /stuck<\/b><br><small>rebase onto main 91ab2e4 conflicts in src\/load\.ts<\/small><br><small>inspect it with <code>harness attach warp\/brave-yak<\/code>/);
     const cards = body.split('<article').slice(1);
     assert.equal(cards.length, 2);
     for (const card of cards) {

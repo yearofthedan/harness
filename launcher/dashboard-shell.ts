@@ -3,13 +3,20 @@ export const escape = (value: string) =>
 
 const style = `:root{color-scheme:light dark;--amber:#ffb52e;--ink:#17191d;--page:light-dark(#f7f6f3,#212429);
 --card:light-dark(#fff,#2b2f36);--text:light-dark(#17191d,#eceef1);--muted:light-dark(#595959,#b0b0b0);--line:light-dark(#bbb,#666);--control:light-dark(#757575,#999);
---link:light-dark(#855300,#ffc65c);--alert:#ff6b5e;--good:light-dark(#2e8b3d,#66bb6a);--bad:light-dark(#b3261e,#ff8a80);
+--link:light-dark(#855300,#ffc65c);--alert:#ff6b5e;--good:light-dark(#0b6bb5,#6cb8f5);--bad:light-dark(#b3261e,#ff8a80);
 --edge:clamp(1.25rem,3vw,4rem);--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--text);font:.9375rem/1.5 system-ui,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:.5rem 3rem;align-items:end;justify-content:space-between;
 margin-bottom:2rem;padding:1.25rem var(--edge);border-bottom:5px solid var(--amber);background:var(--ink);color:#eceef1}
-header.alert{border-color:var(--alert)}
+header{position:relative}
+.alert,article.stuck{--cut:62%;--piece:var(--bad);--thick:4px;border-color:#0000;background-clip:padding-box}
+header.alert{--piece:var(--alert);--thick:6px;border-bottom-width:6px}
+.alert::before,.alert::after,article.stuck::before,article.stuck::after{content:'';position:absolute;height:var(--thick);background:var(--piece)}
+.alert::before,article.stuck::before{left:0;width:var(--cut);clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+.alert::after,article.stuck::after{left:calc(var(--cut) + 14px);right:0;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%)}
+.alert::before{top:100%}.alert::after{top:calc(100% + 6px)}
+article.stuck::before{top:-4px}article.stuck::after{top:2px}
 h1,h2,h3{margin:0;font-weight:800;line-height:1;letter-spacing:-.03em}
 h1{font-size:2.25rem;color:var(--amber)}h2{font-size:1.5rem}h3{font-size:1.125rem;line-height:1.3}
 header p{margin:.5rem 0 0}.headline{font-size:1.125rem;font-weight:600}.parts{font-size:.8125rem}
@@ -33,10 +40,13 @@ article>*{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}article>h3{grid-co
 background:var(--card);box-shadow:0 .5rem 1.5rem #0005}
 .menu form{display:flex;gap:.4rem;margin:0 0 .4rem}.menu input{flex:1;min-width:0}
 aside h2{margin-bottom:.75rem}h4{margin:.9rem 0 .2rem;font-size:.8125rem}
-.state::before,.run.running summary::after,.run.failed summary::after{content:'';display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--muted)}
-.state::before{margin-right:.4em}.run summary::after{margin-left:.5em}
-.running .state::before,.run.running summary::after{background:var(--good)}
-.stuck .state::before,.run.failed summary::after{background:var(--bad)}
+.state b{font-weight:inherit}.stuck .state b{padding:.05rem .5rem .1rem;border-radius:.2rem;background:var(--text);color:var(--card);font-weight:700}
+.state b::before,.run.running summary::after,.run.failed summary::after{content:'';display:inline-block;width:.65em;height:.65em}
+.state b::before{margin-right:.4em;border:2px solid var(--muted)}.run summary::after{margin-left:.5em}
+.running .state b::before,.run.running summary::after{border:0;border-radius:50%;background:var(--good)}
+.stuck .state b::before,.run.failed summary::after{border:0;background:currentColor;
+clip-path:polygon(0 18%,18% 0,50% 32%,82% 0,100% 18%,68% 50%,100% 82%,82% 100%,50% 68%,18% 100%,0 82%,32% 50%)}
+.run.failed summary{font-weight:700}
 .switch{display:flex;gap:.5rem;align-items:center;border-color:#0000;padding-inline:.3rem}
 .switch::before{content:'';width:1.9rem;height:1.05rem;border:2px solid var(--control);border-radius:1rem;
 background:radial-gradient(circle at .5rem 50%,var(--control) .28rem,#0000 .31rem)}

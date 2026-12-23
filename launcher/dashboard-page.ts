@@ -100,7 +100,7 @@ const card = (worker: Worker, view: HomeView) => {
   return `<article class="${escape(worker.state)}"><h3>${escape(worker.id.slice(worker.repo.length + 1))}</h3>`
     + `<div class="actions">${worker.oldImage ? actionForm(worker, view.token, 'refresh') : ''}`
     + `${actionForm(worker, view.token, 'ship')}${menu(worker, view)}</div>`
-    + `<div class="state">${escape(worker.state)}${stateNotes(worker)}</div>`
+    + `<div class="state"><b>${escape(worker.state)}</b>${stateNotes(worker)}</div>`
     + `${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${ships}</article>`;
 };
 
