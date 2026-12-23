@@ -4,4 +4,4 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 node --test "launcher/**/*.test.ts" "plugin/extensions/*.test.ts" "scripts/*.test.ts"
-./do warp check
+./do warp check --fail
