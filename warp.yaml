@@ -17,28 +17,22 @@ root:
             activity:
               description: 'The record of one harness command as it runs, which the dashboard shows'
               files: activity.ts
-              exposes: all
             addresses:
               description: 'The network port numbers and container names that the harness and its workers both use'
               files: addresses.ts
-              exposes: all
             change:
               description: "A change's id, its repo and the name it runs under"
               files: change.ts
               dependencies: ['node:path']
-              exposes: all
             requests:
               description: "A worker's ship requests, the host's answer to each, and whether a request says the worker is done with its change"
               files: requests.ts
-              exposes: all
             run:
               description: 'The run record, the ship log, and when a worker ships again or is stuck'
               files: run.ts
-              exposes: all
             settings:
               description: "Which of the user's omp settings carry into a worker, written as YAML"
               files: settings.ts
-              exposes: all
           test:
             dependencies: ['node:assert', 'node:test']
             modules:
@@ -52,51 +46,40 @@ root:
             autoShip:
               description: 'The list of repos whose workers ship without a person running harness ship'
               files: auto-ship.ts
-              exposes: all
             broker:
               description: 'Starting, finding and stopping the host broker, its log, pid record, token and health, and what holds its port'
               files: broker.ts
               dependencies: [process]
-              exposes: all
             environment:
               description: "What a repo's dev container gives its workers: an image, forwarded ports and post-create commands"
               files: environment.ts
-              exposes: all
             git:
               description: "Each repo's host mirror, and rebasing and bundling a change on it"
               files: git.ts
-              exposes: all
             images:
               description: 'An image the harness builds: its name, tag, folder and containerfile'
               files: images.ts
-              exposes: all
             process:
               description: 'Running a host command, and recording the pid of a process left running in the background'
               files: process.ts
-              exposes: all
             runs:
               description: "Each run's record and ship log, its ship requests, their answers and output logs, its bundles, its ship lock, and when the watcher last saw it"
               files: runs.ts
               dependencies: [domain]
-              exposes: all
             runtime:
               description: 'The containers, networks, volumes and images that workers, port relays and the gateway run on'
               files: runtime.ts
               dependencies: [domain, images]
-              exposes: all
             scratch:
               description: 'A folder for one piece of work, removed afterwards'
               files: scratch.ts
-              exposes: all
             watcher:
               description: 'Starting, finding and stopping the background watcher, and its log and pid record'
               files: watcher.ts
               dependencies: [process]
-              exposes: all
             workerTokens:
               description: "Admitting and revoking each worker's gateway token"
               files: worker-tokens.ts
-              exposes: all
         adapters:
           description: "The host's side of each port, in one module for each system the host talks to"
           dir: adapters
@@ -108,7 +91,6 @@ root:
               description: "Containers, networks, volumes and images through the docker CLI, and each repo's environment through the devcontainer CLI. Its volume and label names stay inside it"
               dir: docker
               dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:path']
-              exposes: all
               test:
                 modules:
                   tests: { files: '*.test.ts', of: [self], dependencies: [processes, 'node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
@@ -116,7 +98,6 @@ root:
               description: "What the harness keeps on the host's disk: run records and ship logs, ship requests and their answers, the ship lock, worker tokens, the command log, the auto-ship list and scratch folders"
               dir: files
               dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:os', 'node:path']
-              exposes: all
               test:
                 modules:
                   tests: { files: '*.test.ts', of: [self], dependencies: ['node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
@@ -124,12 +105,10 @@ root:
               description: "Each repo's host mirror, through the git command line"
               dir: git
               dependencies: [ports, 'node:fs', 'node:path']
-              exposes: all
             processes:
               description: 'Host processes: running a command and reading its output; starting, finding and stopping the broker and the watcher in the background, with their pid files; and asking a yes-or-no question on the terminal'
               dir: processes
               dependencies: [domain, ports, 'node:child_process', 'node:fs', 'node:net', 'node:os', 'node:path']
-              exposes: all
               test:
                 modules:
                   tests: { files: '*.test.ts', of: [self], dependencies: ['node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
@@ -143,7 +122,6 @@ root:
             wording:
               description: 'The lines the harness prints that more than one use case shares'
               files: wording.ts
-              exposes: all
             workers:
               description: "A worker's life: start, attach, refresh, ship, retire and discard, and the list of workers with their sessions and transcripts"
               dir: workers
@@ -160,7 +138,6 @@ root:
               description: 'The host processes the harness runs beside its workers (the broker and gateway, and the background watcher that ships auto-ship requests), and the doctor that checks the host has what the harness needs'
               dir: host
               dependencies: [domain, ports, wording]
-              exposes: all
               test:
                 modules:
                   tests: { files: '*.test.ts', of: [self], dependencies: [adapters, ports, 'node:assert', 'node:fs', 'node:os', 'node:path', 'node:test'] }
@@ -168,15 +145,14 @@ root:
           description: "The HTML of the dashboard's home and request pages, drawn from a view of workers, runs and auto-ship repos"
           files: dashboard-page.ts
           dependencies: [app, domain]
-          exposes: all
         dashboard:
           description: 'Serves the dashboard on 127.0.0.1: checks the host and token, routes GET and POST, and runs the harness commands its buttons ask for'
           files: dashboard.ts
           dependencies: [app, dashboardPage, domain, 'node:crypto']
-          exposes: all
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts
+          public: true
           dependencies: [adapters, app, dashboard, domain,
             'node:child_process', 'node:crypto', 'node:fs', 'node:http', 'node:os', 'node:path', 'node:util']
           ruleset: [warp:wiring]
