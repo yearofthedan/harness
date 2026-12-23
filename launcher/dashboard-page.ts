@@ -121,20 +121,19 @@ const runEntry = (view: RunView, now: number) => {
 const busy = ({ runs, workers }: HomeView) => runs.some(({ state }) => state === 'running')
   || workers.some((worker) => worker.requests.some((asked) => asked.answer === undefined));
 
-const style = `:root{color-scheme:light dark;--green:#66bb6a;--ink:#151414;--page:light-dark(#eee,#2a2929);
---text:light-dark(#151414,#eef2f1);--muted:light-dark(#595959,#b0b0b0);--line:light-dark(#bbb,#666);--control:light-dark(#757575,#999);
---link:light-dark(#2b792f,#8fd694);--bad:light-dark(#b3261e,#ff8a80);
+const style = `:root{color-scheme:light dark;--amber:#ffb52e;--ink:#17191d;--page:light-dark(#f7f6f3,#212429);
+--text:light-dark(#17191d,#eceef1);--muted:light-dark(#595959,#b0b0b0);--line:light-dark(#bbb,#666);--control:light-dark(#757575,#999);
+--link:light-dark(#855300,#ffc65c);--good:light-dark(#2e8b3d,#66bb6a);--bad:light-dark(#b3261e,#ff8a80);
 --edge:clamp(1.25rem,3vw,4rem);--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--text);font:.9375rem/1.5 system-ui,sans-serif}
-header{padding:1.75rem var(--edge) 3.25rem;background:var(--green);color:var(--ink);
-clip-path:polygon(0 0,100% 0,100% calc(100% - 1.75rem),0 100%)}
+header{padding:1.5rem var(--edge);border-bottom:5px solid var(--amber);background:var(--ink);color:#eceef1}
 main{padding:0 var(--edge) 3rem}
 h1,h2{margin:0;font-weight:800;line-height:1;letter-spacing:-.03em}
-h1{font-size:2.75rem}h2{margin:2.5rem 0 .75rem;font-size:1.5rem}
-header p{margin:.75rem 0 0;font-weight:500}
+h1{font-size:2.25rem;color:var(--amber)}h2{margin:2.5rem 0 .75rem;font-size:1.5rem}
+header p{margin:.75rem 0 0}
 a{color:var(--link);text-underline-offset:.15em}a:hover{text-decoration-thickness:.16em}
-:focus-visible{outline:3px dashed currentColor;outline-offset:3px}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 small{font-size:.8125rem;color:var(--muted)}code,pre{font-family:var(--mono);font-size:.8125rem}
 .changes{overflow-x:auto}table{width:100%;border-collapse:collapse}
 th,td{padding:.75rem 1.25rem .75rem 0;text-align:left;vertical-align:top}
@@ -143,15 +142,15 @@ td b{font-size:1.0625rem}.age,.tools{white-space:nowrap}.age,.tools{font-size:.8
 .state{min-width:14rem}.requests{min-width:14rem}.requests pre{padding:.5rem .75rem}
 .state::before,.run summary::after{content:'';display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--muted)}
 .state::before{margin-right:.4em}.run summary::after{margin-left:.5em}
-.state.running::before,.run.running summary::after{background:var(--green)}
+.state.running::before,.run.running summary::after{background:var(--good)}
 .state.stuck::before,.run.failed summary::after{background:var(--bad)}
 form{display:inline-block;margin:0 .4rem .4rem 0}td form{white-space:nowrap}
 button,input{padding:.2rem .6rem;border:2px solid var(--control);border-radius:.2rem;background:none;color:inherit;font:inherit;font-size:.8125rem}
 input{width:10.5rem;margin-right:.4rem}button{font-weight:600;cursor:pointer}button:hover{border-color:currentColor}
-.ship{border-color:var(--green);background:var(--green);color:var(--ink)}.ship:focus-visible{outline-color:var(--text)}
+.ship{border-color:var(--amber);background:var(--amber);color:var(--ink)}.ship:focus-visible{outline-color:var(--text)}
 .discard{color:var(--bad)}
 summary{cursor:pointer}.run{padding:.5rem 0;border-top:1px solid var(--line)}
-pre{margin:.5rem 0;padding:.75rem 1rem;border-left:5px solid var(--green);background:var(--ink);color:#eef2f1;
+pre{margin:.5rem 0;padding:.75rem 1rem;border-left:5px solid var(--amber);background:var(--ink);color:#eceef1;
 line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps{margin:.5rem 0;padding:0;list-style:none}`;
 
