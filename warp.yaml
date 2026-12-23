@@ -1,5 +1,5 @@
 tsconfig: tsconfig.json
-root:
+project:
   description: 'Runs each agent change in its own container, and ships what the host has checked'
   ruleset: [warp:boundaries, warp:cohesion, warp:coupling]
   modules:
