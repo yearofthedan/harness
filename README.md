@@ -253,8 +253,8 @@ The folder's path names the worker each incident came from.
 
 `harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. The page shows:
 
-- how many changes are in each state, and whether the broker, gateway and watcher are running; the header's jagged edge
-  turns red while a change is stuck;
+- how many changes are in each state, and whether the broker, gateway and watcher are running; the line under the
+  header turns red while a change is stuck;
 - a section per repo, with a switch that adds it to or removes it from the auto-ship list
   ([Shipping from the worker](#shipping-from-the-worker));
 - a card per change, the stuck ones first: its state and why it is stuck if it is, its forwarded ports, its ships so far,
