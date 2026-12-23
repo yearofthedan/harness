@@ -253,15 +253,19 @@ The folder's path names the worker each incident came from.
 
 `harness dashboard` serves a page on `127.0.0.1:7777` (`--port` to change it) and prints its link. The page shows:
 
-- whether the broker, gateway and watcher are running;
-- a switch per repo that adds it to or removes it from the auto-ship list
+- how many changes are in each state, and whether the broker, gateway and watcher are running; the header's jagged edge
+  turns red while a change is stuck;
+- a section per repo, with a switch that adds it to or removes it from the auto-ship list
   ([Shipping from the worker](#shipping-from-the-worker));
-- for each change: its state, how long its container has run, the omp, Bun, Ponytail, snippets and harness versions it runs and
-  how often it was refreshed, its ships so far, and why it is stuck if it is, with the `harness attach` command to
-  inspect it;
-- each change's latest requests with their answers, each linking to what `harness ship` printed, and the live output of
-  the request being shipped;
-- a link to each omp session's transcript, and the actions refresh, ship and discard.
+- a card per change, the stuck ones first: its state and why it is stuck if it is, its forwarded ports, its ships so far,
+  the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image is old;
+- under a card's **more**: refresh, ship to another branch, discard, the `harness attach` command, each omp session's
+  transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, Ponytail, snippets
+  and harness versions it runs;
+- the runs: every `harness` command that changes something, from the page or a terminal, with its steps and output.
+
+A request's number links to what `harness ship` printed for it. The page reloads itself every 15 seconds, or every 3
+while something runs, and waits while a **more** menu is open or text is selected.
 
 An action runs the same `harness` command, and its output appears on the page. The page can't answer discard's
 question, so a discard that would lose work keeps the change and says so.
