@@ -1,6 +1,7 @@
 import type { Activity } from './domain/activity.ts';
 import { oomKilledNote, stepPrefix, stoppedNote } from './app/wording.ts';
 import type { Worker } from './app/workers/harness.ts';
+import { escape, head, script } from './dashboard-shell.ts';
 import { shipped } from './domain/run.ts';
 import type { ShipRequest } from './domain/requests.ts';
 
@@ -19,16 +20,17 @@ export type HomeView = {
 };
 
 const shownRequests = 5;
-
-const escape = (value: string) =>
-  value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const shownLines = 8;
+const shownRuns = 6;
 
 const hiddenToken = (token: string) => `<input type="hidden" name="token" value="${token}">`;
 
 const shortTools = (worker: Worker) => {
   const { omp, bun, ponytail, snippets, harness } = worker.tools;
-  return `omp ${escape(omp)}<br>bun ${escape(bun)}<br>ponytail ${escape(ponytail.slice(0, 7))}<br>`
-    + `snippets ${escape(snippets.slice(0, 7))}${harness === undefined ? '' : `<br>harness ${escape(harness.slice(0, 7))}`}`;
+  const refreshes = worker.toolHistory.length - 1;
+  return [`omp ${omp}`, `bun ${bun}`, `ponytail ${ponytail.slice(0, 7)}`, `snippets ${snippets.slice(0, 7)}`,
+    ...(harness === undefined ? [] : [`harness ${harness.slice(0, 7)}`]),
+    ...(refreshes > 0 ? [`refreshed ${refreshes}×`] : [])].map(escape).join(' · ');
 };
 
 const requestLink = (worker: Worker, n: number, text: string) =>
@@ -46,13 +48,17 @@ const shipRequest = (worker: Worker, asked: ShipRequest, output: string | undefi
     return `${requestLink(worker, asked.n, label)} ${escape(asked.answer.result)}${escape(answerDetail(asked.answer))}`;
   }
   if (output === undefined) return `${escape(label)} waiting`;
-  return `<details open><summary>${escape(label)} shipping</summary><pre>${escape(output)}</pre></details>`;
+  const latest = output.trimEnd().split('\n').slice(-shownLines).join('\n');
+  return `${requestLink(worker, asked.n, label)} shipping<pre>${escape(latest)}</pre>`;
 };
 
-const requestsCell = (worker: Worker, requestOutput: HomeView['requestOutput']) => worker.requests.length === 0
-  ? '<small>none yet</small>'
-  : worker.requests.slice(0, shownRequests)
-    .map((asked) => shipRequest(worker, asked, asked.answer === undefined ? requestOutput(worker.id, asked.n) : undefined)).join('<br>');
+const currentRequests = ({ requests }: Worker) => {
+  const open = requests.filter((asked) => asked.answer === undefined);
+  return open.length > 0 ? open : requests.slice(0, 1);
+};
+
+const requestLines = (worker: Worker, requests: ShipRequest[], requestOutput: HomeView['requestOutput']) => requests
+  .map((asked) => `<div>${shipRequest(worker, asked, asked.answer === undefined ? requestOutput(worker.id, asked.n) : undefined)}</div>`).join('');
 
 const stateNotes = (worker: Worker) => [
   worker.stuck === undefined ? ''
@@ -62,31 +68,70 @@ const stateNotes = (worker: Worker) => [
   worker.oomKilled ? `<br><small>${oomKilledNote}</small>` : '',
 ].join('');
 
-const actionForms = (worker: Worker, { token, actions }: HomeView) => actions.map(({ name, branch }) =>
+const actionForm = (worker: Worker, token: string, name: string, field = '') =>
   `<form method="post" action="/action">${hiddenToken(token)}`
   + `<input type="hidden" name="change" value="${escape(worker.id)}"><input type="hidden" name="action" value="${name}">`
-  + (branch ? '<input name="branch" aria-label="branch to ship to" placeholder="branch (main if empty)">' : '')
-  + `<button class="${name}">${name}</button></form>`).join('');
+  + `${field}<button class="${name}">${name}</button></form>`;
+
+const branchField = '<input name="branch" required aria-label="branch to ship to" placeholder="another branch">';
 
 const transcriptLinks = (worker: Worker, sessions: string[]) => sessions.map((session) =>
   `<a href="/transcript?change=${encodeURIComponent(worker.id)}&amp;session=${encodeURIComponent(session)}">`
   + `${escape(session.split('/').at(-1) ?? session)}</a>`).join('<br>');
 
-const row = (worker: Worker, view: HomeView) => {
-  const links = transcriptLinks(worker, view.sessions(worker.id));
-  const opens = worker.links.map((url) => `<br><a href="${escape(url)}">${escape(url)}</a>`).join('');
-  const refreshed = worker.toolHistory.length > 1 ? `<br><small>refreshed ${worker.toolHistory.length - 1}×</small>` : '';
-  return `<tr><td><b>${escape(worker.id)}</b><br><small>from ${escape(worker.base.slice(0, 7))}</small>${opens}</td>`
-    + `<td class="state ${escape(worker.state)}">${escape(worker.state)}${stateNotes(worker)}<br><small>${escape(shipped(worker.ships))}</small></td>`
-    + `<td class="age">${escape(worker.age ?? '')}</td><td class="tools">${shortTools(worker)}${refreshed}</td>`
-    + `<td class="requests">${requestsCell(worker, view.requestOutput)}</td><td>${links || '<small>none yet</small>'}</td>`
-    + `<td>${actionForms(worker, view)}</td></tr>`;
+const menuPart = (title: string, content: string) => content && `<h4>${title}</h4>${content}`;
+
+const menu = (worker: Worker, { token, actions, sessions, requestOutput }: HomeView) => {
+  const current = currentRequests(worker);
+  const earlier = worker.requests.filter((asked) => !current.includes(asked)).slice(0, shownRequests);
+  const age = worker.age === undefined ? '' : `up ${escape(worker.age)}, `;
+  return `<details class="menu" name="menu"><summary aria-label="more about ${escape(worker.id)}">more</summary><div>`
+    + actions.map(({ name, branch }) => actionForm(worker, token, name, branch ? branchField : '')).join('')
+    + menuPart('open it in a terminal', `<code>harness attach ${escape(worker.id)}</code>`)
+    + menuPart('transcripts', transcriptLinks(worker, sessions(worker.id)))
+    + menuPart('earlier requests', requestLines(worker, earlier, requestOutput))
+    + menuPart('built from', `<small>${age}from ${escape(worker.base.slice(0, 7))}<br>${shortTools(worker)}</small>`)
+    + '</div></details>';
 };
 
-const autoShipForms = ({ autoShip, token }: HomeView) => autoShip.map(({ repo, on }) =>
+const card = (worker: Worker, view: HomeView) => {
+  const opens = worker.links.map((url) => `<div><a href="${escape(url)}">${escape(url)}</a></div>`).join('');
+  const ships = worker.ships.some((ship) => ship.result === 'shipped') ? `<div><small>${escape(shipped(worker.ships))}</small></div>` : '';
+  return `<article class="${escape(worker.state)}"><h3>${escape(worker.id.slice(worker.repo.length + 1))}</h3>`
+    + `<div class="actions">${worker.oldImage ? actionForm(worker, view.token, 'refresh') : ''}`
+    + `${actionForm(worker, view.token, 'ship')}${menu(worker, view)}</div>`
+    + `<div class="state">${escape(worker.state)}${stateNotes(worker)}</div>`
+    + `${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${ships}</article>`;
+};
+
+const autoShipForm = ({ repo, on }: HomeView['autoShip'][number], token: string) =>
   `<form method="post" action="/auto-ship">${hiddenToken(token)}<input type="hidden" name="repo" value="${escape(repo)}">`
-  + `<input type="hidden" name="on" value="${on ? 0 : 1}">${escape(repo)}: ${on ? 'the watcher ships it' : 'you ship it by hand'} `
-  + `<button>${on ? 'stop auto-ship' : 'auto-ship'}</button></form>`).join('<br>');
+  + `<input type="hidden" name="on" value="${on ? 0 : 1}">`
+  + `<button class="switch" role="switch" aria-checked="${on}" aria-label="auto-ship ${escape(repo)}">auto-ship</button></form>`;
+
+const stateOrder = ['stuck', 'running', 'stopped'];
+
+const rank = (state: string) => stateOrder.includes(state) ? stateOrder.indexOf(state) : stateOrder.length;
+
+const byAttention = (workers: Worker[]) => workers.toSorted((a, b) => rank(a.state) - rank(b.state));
+
+const repoSection = (view: HomeView, listed: HomeView['autoShip'][number]) => {
+  const workers = byAttention(view.workers.filter((worker) => worker.repo === listed.repo));
+  return `<section><div class="repo"><h2>${escape(listed.repo)}</h2>${autoShipForm(listed, view.token)}`
+    + `${workers.length === 0 ? '<small>no changes</small>' : ''}</div>`
+    + `<div class="cards">${workers.map((worker) => card(worker, view)).join('')}</div></section>`;
+};
+
+const repoSections = (view: HomeView) => {
+  const active = (repo: string) => view.workers.some((worker) => worker.repo === repo);
+  return view.autoShip.toSorted((a, b) => Number(active(b.repo)) - Number(active(a.repo)))
+    .map((listed) => repoSection(view, listed)).join('\n');
+};
+
+const headline = (workers: Worker[]) => {
+  const states = [...new Set(byAttention(workers).map((worker) => worker.state))];
+  return states.map((state) => `${workers.filter((worker) => worker.state === state).length} ${state}`).join(', ') || 'no changes yet';
+};
 
 const stepMark = (ended: number | undefined, last: boolean, state: string) => {
   if (ended === undefined) return '⏳';
@@ -114,61 +159,26 @@ const runEntry = (view: RunView, now: number) => {
   const { activity, state, output } = view;
   const when = new Date(activity.started).toLocaleTimeString();
   const mark = state.startsWith('failed') ? 'failed' : state;
-  return `<details class="run ${escape(mark)}"${state === 'running' ? ' open' : ''}><summary>${escape(when)} harness ${escape(activity.argv.join(' '))}: `
+  return `<details id="run-${activity.started}-${activity.pid}" class="run ${escape(mark)}"${state === 'running' ? ' open' : ''}><summary><small>${escape(when)}</small> ${escape(activity.argv.join(' '))}: `
     + `${escape(state)}</summary>${steps(view, now)}${output ? `<pre>${escape(output)}</pre>` : ''}</details>`;
+};
+
+const runList = ({ runs, now }: HomeView) => {
+  const [latest = '', earlier = ''] = [runs.slice(0, shownRuns), runs.slice(shownRuns)]
+    .map((entries) => entries.map((entry) => runEntry(entry, now)).join(''));
+  return `${latest || '<p>none yet</p>'}`
+    + (earlier && `<details id="earlier-runs" class="run"><summary>${runs.length - shownRuns} earlier</summary>${earlier}</details>`);
 };
 
 const busy = ({ runs, workers }: HomeView) => runs.some(({ state }) => state === 'running')
   || workers.some((worker) => worker.requests.some((asked) => asked.answer === undefined));
 
-const style = `:root{color-scheme:light dark;--amber:#ffb52e;--ink:#17191d;--page:light-dark(#f7f6f3,#212429);
---text:light-dark(#17191d,#eceef1);--muted:light-dark(#595959,#b0b0b0);--line:light-dark(#bbb,#666);--control:light-dark(#757575,#999);
---link:light-dark(#855300,#ffc65c);--good:light-dark(#2e8b3d,#66bb6a);--bad:light-dark(#b3261e,#ff8a80);
---edge:clamp(1.25rem,3vw,4rem);--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
-*{box-sizing:border-box}
-body{margin:0;background:var(--page);color:var(--text);font:.9375rem/1.5 system-ui,sans-serif}
-header{padding:1.5rem var(--edge);border-bottom:5px solid var(--amber);background:var(--ink);color:#eceef1}
-main{padding:0 var(--edge) 3rem}
-h1,h2{margin:0;font-weight:800;line-height:1;letter-spacing:-.03em}
-h1{font-size:2.25rem;color:var(--amber)}h2{margin:2.5rem 0 .75rem;font-size:1.5rem}
-header p{margin:.75rem 0 0}
-a{color:var(--link);text-underline-offset:.15em}a:hover{text-decoration-thickness:.16em}
-:focus-visible{outline:3px solid currentColor;outline-offset:3px}
-small{font-size:.8125rem;color:var(--muted)}code,pre{font-family:var(--mono);font-size:.8125rem}
-.changes{overflow-x:auto}table{width:100%;border-collapse:collapse}
-th,td{padding:.75rem 1.25rem .75rem 0;text-align:left;vertical-align:top}
-th{padding-block:.5rem;font-size:.8125rem;color:var(--muted)}td{border-top:3px solid var(--line)}
-td b{font-size:1.0625rem}.age,.tools{white-space:nowrap}.age,.tools{font-size:.8125rem;color:var(--muted)}
-.state{min-width:14rem}.requests{min-width:14rem}.requests pre{padding:.5rem .75rem}
-.state::before,.run summary::after{content:'';display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--muted)}
-.state::before{margin-right:.4em}.run summary::after{margin-left:.5em}
-.state.running::before,.run.running summary::after{background:var(--good)}
-.state.stuck::before,.run.failed summary::after{background:var(--bad)}
-form{display:inline-block;margin:0 .4rem .4rem 0}td form{white-space:nowrap}
-button,input{padding:.2rem .6rem;border:2px solid var(--control);border-radius:.2rem;background:none;color:inherit;font:inherit;font-size:.8125rem}
-input{width:10.5rem;margin-right:.4rem}button{font-weight:600;cursor:pointer}button:hover{border-color:currentColor}
-.ship{border-color:var(--amber);background:var(--amber);color:var(--ink)}.ship:focus-visible{outline-color:var(--text)}
-.discard{color:var(--bad)}
-summary{cursor:pointer}.run{padding:.5rem 0;border-top:1px solid var(--line)}
-pre{margin:.5rem 0;padding:.75rem 1rem;border-left:5px solid var(--amber);background:var(--ink);color:#eceef1;
-line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
-.steps{margin:.5rem 0;padding:0;list-style:none}`;
-
-const head = (title: string) => '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-  + `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${style}</style>`;
-
-const changes = (view: HomeView) => view.workers.length === 0
-  ? '<p>No changes yet: harness start in a checkout.</p>'
-  : `<div class="changes"><table><tr><th>change</th><th>state</th><th>age</th><th>tools</th><th>requests</th><th>transcripts</th><th>actions</th></tr>
-${view.workers.map((worker) => row(worker, view)).join('\n')}</table></div>`;
-
 export const homePage = (view: HomeView) => `${head('harness')}
-<meta http-equiv="refresh" content="${busy(view) ? 3 : 15}"></head><body>
-<header><h1>harness</h1><p>${view.gateway.map(escape).join('<br>')}</p></header><main>
-<h2>auto-ship</h2><p>${autoShipForms(view) || '<small>no repos yet</small>'}</p>
-<h2>changes</h2>${changes(view)}
-<h2>runs</h2><p><small>every harness command that changes something, from here or a terminal</small></p>
-${view.runs.map((entry) => runEntry(entry, view.now)).join('') || '<p>none yet</p>'}</main></body></html>`;
+<noscript><meta http-equiv="refresh" content="${busy(view) ? 3 : 15}"></noscript></head><body>
+<header${view.workers.some((worker) => worker.state === 'stuck') ? ' class="alert"' : ''}><div><h1>harness</h1><p class="headline">${escape(headline(view.workers))}</p></div>
+<p class="parts">${view.gateway.map(escape).join('<br>')}</p></header><main class="board">
+<div>${repoSections(view) || '<p>No changes yet: harness start in a checkout.</p>'}</div>
+<aside><h2>runs</h2>${runList(view)}</aside></main>${script(busy(view) ? 3 : 15)}</body></html>`;
 
 export const requestPage = (id: string, n: number, output: string) =>
   `${head(`${id} #${n}`)}</head><body><header><h1>${escape(id)} #${n}</h1></header>`

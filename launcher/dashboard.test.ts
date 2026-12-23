@@ -70,7 +70,7 @@ describe('dashboard', () => {
     const { harness: _, ...recorded } = tools;
     const body = String((await board([], [], [{ ...running, tools: recorded }]).ask('GET', '/')).body);
     assert.match(body, /snippets fed4321/);
-    assert.doesNotMatch(body, /<br>harness /);
+    assert.doesNotMatch(body, /· harness /);
   });
 
   it('answers only to its own host name, so another site cannot rebind to it', async () => {
@@ -84,7 +84,7 @@ describe('dashboard', () => {
     assert.match(body, /<a href="http:\/\/127\.0\.0\.1:4173">/);
     assert.match(body, /2 hours ago/);
     assert.match(body, /omp 19\.6\.1/);
-    assert.match(body, /snippets fed4321<br>harness 9876abc/);
+    assert.match(body, /snippets fed4321 · harness 9876abc/);
     assert.match(body, /refreshed 1×/);
     assert.match(body, /old image: refresh moves it/);
     assert.match(body, /killed for lack of memory/);
@@ -92,10 +92,26 @@ describe('dashboard', () => {
     assert.match(body, /gateway harness-gateway running/);
     assert.match(body, /1 ship, last e81f03a to main at 2026-12-17T09:21:40Z/);
     assert.match(body, /stuck<br><small>rebase onto main 91ab2e4 conflicts in src\/load\.ts<\/small><br><small>inspect it with <code>harness attach warp\/brave-yak<\/code>/);
-    const [runningRow = '', stuckRow = ''] = body.split('<tr>').slice(2);
-    for (const row of [runningRow, stuckRow]) {
-      for (const action of ['refresh', 'ship', 'discard']) assert.match(row, new RegExp(`value="${action}"`));
+    const cards = body.split('<article').slice(1);
+    assert.equal(cards.length, 2);
+    for (const card of cards) {
+      for (const action of ['refresh', 'ship', 'discard']) assert.match(card, new RegExp(`value="${action}"`));
     }
+  });
+
+  it('groups changes by repo, with the stuck ones first', async () => {
+    const body = String((await board([], [], [stopped, running, shipping, stuck], []).ask('GET', '/')).body);
+    const order = ['<h2>snippets</h2>', 'change=snippets%2Fcalm-heron', '<h2>warp</h2>', 'value="warp/brave-yak"',
+      'value="warp/hopeful-otter"', 'value="warp/quiet-fern"'].map((text) => body.indexOf(text));
+    assert.ok(!order.includes(-1));
+    assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  });
+
+  it('counts the changes in each state, and marks the header only while one is stuck', async () => {
+    const some = String((await board([], [], [stopped, running, shipping, stuck]).ask('GET', '/')).body);
+    assert.match(some, /<header class="alert">.*1 stuck, 2 running, 1 stopped/);
+    const calm = String((await board([], [], [running]).ask('GET', '/')).body);
+    assert.match(calm, /<header>.*1 running/);
   });
 
   it('runs an action through the CLI, sending the branch it was given', async () => {
@@ -115,7 +131,7 @@ describe('dashboard', () => {
       { at: 6000, text: '… omp 19.6.1' },
     ] };
     const body = String((await board([start], [7]).ask('GET', '/')).body);
-    assert.match(body, /harness start: running/);
+    assert.match(body, /start: running/);
     assert.match(body, /✓ fetching the mirror of warp <small>4s<\/small>/);
     assert.match(body, /✓ starting worker <small>1s<\/small>/);
     assert.match(body, /⏳ omp 19\.6\.1 <small>14s<\/small>/);
@@ -127,10 +143,10 @@ describe('dashboard', () => {
       lines: [{ at: 1000, text: '… resolving versions' }, { at: 3000, text: 'npm error' }] };
     const gone: Activity = { file: 'g', argv: ['start'], pid: 9, started: 0, lines: [{ at: 1000, text: '… cloning' }] };
     const body = String((await board([failed, gone]).ask('GET', '/')).body);
-    assert.match(body, /harness refresh a: failed \(1\)/);
+    assert.match(body, /refresh a: failed \(1\)/);
     assert.match(body, /✗ resolving versions <small>2s<\/small>/);
     assert.match(body, /npm error/);
-    assert.match(body, /harness start: stopped/);
+    assert.match(body, /start: stopped/);
     assert.match(body, /http-equiv="refresh" content="15"/);
   });
 
@@ -152,11 +168,30 @@ describe('dashboard', () => {
 
   it('shows each change\'s latest requests, with the output of the one shipping now', async () => {
     const body = String((await board([], [], [shipping]).ask('GET', '/')).body);
-    assert.match(body, /<details open><summary>#4 shipping<\/summary><pre>running \.\/do check\n&#60;lint&#62;<\/pre><\/details>/);
+    assert.match(body, /n=4">#4<\/a> shipping<pre>running \.\/do check\n&#60;lint&#62;<\/pre>/);
     assert.match(body, /<a href="\/request\?change=snippets%2Fcalm-heron&amp;n=3">#3<\/a> failed: the check failed/);
     assert.match(body, /#2<\/a> carried by #3/);
     assert.match(body, /#1<\/a> shipped e81f03a/);
     assert.match(body, /http-equiv="refresh" content="3"/);
+  });
+
+  it('keeps only the request in hand on the card, and the latest lines of its output', async () => {
+    const long = Array.from({ length: 30 }, (_, line) => `line ${line}.`).join('\n');
+    outputs['snippets/long-log#1'] = long;
+    const worker: Worker = { ...shipping, id: 'snippets/long-log', requests: [{ n: 1, sent: 0, done: false }] };
+    const body = String((await board([], [], [worker]).ask('GET', '/')).body);
+    assert.match(body, /<pre>line 22\./);
+    assert.match(body, /line 29\.<\/pre>/);
+    const [beforeMenu = '', menu = ''] = String((await board([], [], [shipping]).ask('GET', '/')).body).split('earlier requests');
+    assert.doesNotMatch(beforeMenu, /#3<\/a>/);
+    assert.match(menu, /#3<\/a> failed/);
+  });
+
+  it('puts refresh on the card only when the worker needs it', async () => {
+    const refreshes = async (worker: Worker) =>
+      String((await board([], [], [worker]).ask('GET', '/')).body).split('value="refresh"').length - 1;
+    assert.equal(await refreshes(running), 2);
+    assert.equal(await refreshes(stopped), 1);
   });
 
   it('serves the output of a request the change has', async () => {
@@ -168,8 +203,8 @@ describe('dashboard', () => {
 
   it('offers an auto-ship switch for each repo with a change or on the auto-ship list', async () => {
     const body = String((await board([], [], [shipping], ['warp']).ask('GET', '/')).body);
-    assert.match(body, /value="snippets"><input type="hidden" name="on" value="1">snippets: you ship it by hand <button>auto-ship<\/button>/);
-    assert.match(body, /value="warp"><input type="hidden" name="on" value="0">warp: the watcher ships it <button>stop auto-ship<\/button>/);
+    assert.match(body, /value="snippets"><input type="hidden" name="on" value="1"><button class="switch" role="switch" aria-checked="false"/);
+    assert.match(body, /value="warp"><input type="hidden" name="on" value="0"><button class="switch" role="switch" aria-checked="true"/);
   });
 
   it('switches auto-ship for a known repo only, with the page token', async () => {
