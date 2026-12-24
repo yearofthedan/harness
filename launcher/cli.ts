@@ -25,6 +25,7 @@ import { confirm } from './adapters/processes/prompt.ts';
 import { gatewayControl } from './app/host/gateway.ts';
 import { dockerProblem } from './adapters/docker/docker-probe.ts';
 import { confined, docker, network } from './adapters/docker/runtime.ts';
+import { lessonInboxes } from './adapters/files/lessons.ts';
 import { carried, modelRoles, yaml } from './domain/settings.ts';
 import { commands } from './adapters/processes/shell.ts';
 import { autoShipList } from './adapters/files/auto-ship.ts';
@@ -165,6 +166,14 @@ const editSettings = () => {
   say(readFileSync(file, 'utf8') === before
     ? `${file} is unchanged`
     : `${file} saved. New workers get it when they start; harness refresh <change> gives it to a running one`);
+};
+
+const ompAgentDirectory = (): string => {
+  try {
+    return read('omp', ['config', 'path'], { quiet: true });
+  } catch {
+    return join(homedir(), '.omp', 'agent');
+  }
 };
 
 const hostIdentity = (): Identity | undefined => {
@@ -384,6 +393,7 @@ try {
     case 'dashboard': {
       await control.catchUp();
       const port = Number(values.port ?? 7777);
+      const agentDirectory = ompAgentDirectory();
       const hosts = readFileSync(join(root, 'image', 'proxy', 'allow'), 'utf8');
       const token = randomBytes(24).toString('base64url');
       const board = dashboard({
@@ -395,6 +405,7 @@ try {
         transcript: (change, session) => h.transcript(change, session),
         activities: () => activities(home),
         reach: () => ({ hosts, grants, roles: modelRoles(workerSettings()) }),
+        lessons: () => lessonInboxes(home, agentDirectory),
         autoShip: () => autoShip.repos(),
         setAutoShip: (repo, on) => autoShip.set(repo, on),
         requestOutput: (change, n) => h.requestOutput(change, n),

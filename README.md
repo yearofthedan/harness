@@ -236,8 +236,8 @@ on the host.
 ## The shared folder
 
 Each worker has a folder it shares with the host, `~/.harness/shared/<repo>/<change>/` on the host and
-`/harness/shared` in the worker, read-write. The harness never removes it, even after `done` or `discard`, and reads
-nothing in it; a plugin in the worker decides what goes there.
+`/harness/shared` in the worker, read-write. The harness never removes it, even after `done` or `discard`. A plugin
+in the worker decides what goes there, and the harness only counts the incidents in it, for the dashboard.
 
 `harness-worker`'s [`share-lessons`](plugin/extensions/share-lessons.ts) points the worker's `~/.omp/agent/lessons` at
 `/harness/shared/lessons`, moving any incidents already captured there. Each incident a worker captures is then on the
@@ -263,6 +263,8 @@ The folder's path names the worker each incident came from.
 - under a card's **more**: refresh, ship to another branch, discard, the `harness attach` command, each omp session's
   transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, Ponytail, snippets
   and harness versions it runs;
+- how many lesson incidents wait to be assessed, on this machine and from each worker
+  ([The shared folder](#the-shared-folder));
 - the runs: every `harness` command that changes something, from the page or a terminal, with its steps and output;
 - the hosts workers can reach through the proxy, from [`image/proxy/allow`](image/proxy/allow), the models the gateway
   allows them, and the models your worker settings pick.
