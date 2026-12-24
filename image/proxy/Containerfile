@@ -6,7 +6,6 @@ COPY image/proxy/*.go ./
 RUN CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /proxy .
 
 FROM alpine:3.23
-# socat serves the port relays, which run on this image too.
 RUN apk add --no-cache socat
 COPY --from=build /proxy /proxy/proxy
 COPY image/proxy/allow /proxy/

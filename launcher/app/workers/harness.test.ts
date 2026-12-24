@@ -410,7 +410,7 @@ describe('refresh', () => {
 });
 
 describe('allow and disallow', () => {
-  it('lets one worker reach a host, which the proxy reads from a file named after its container', () => {
+  it('lets one worker reach a host, which the proxy reads from a folder named after its container', () => {
     const { h, remote, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     h.start({ repo: 'repo' }, { from: remote, name: 'b' });
@@ -420,10 +420,10 @@ describe('allow and disallow', () => {
     assert.deepEqual(h.workers().map(({ hosts, refused }) => [hosts, refused]), [[[], ['other.com', 'api.example.com']], [[], []]]);
     h.allow('a', 'https://api.example.com/v1');
     h.allow('a', 'api.example.com');
-    assert.equal(readFileSync(join(home, 'reach/hosts/harness-repo-a'), 'utf8'), 'api.example.com\n');
+    assert.equal(existsSync(join(home, 'reach/hosts/harness-repo-a/api.example.com')), true);
     assert.deepEqual(h.workers().map(({ hosts, refused }) => [hosts, refused]), [[['api.example.com'], ['other.com']], [[], []]]);
     h.disallow('a', 'api.example.com');
-    assert.equal(existsSync(join(home, 'reach/hosts/harness-repo-a')), false);
+    assert.equal(existsSync(join(home, 'reach/hosts/harness-repo-a/api.example.com')), false);
     assert.throws(() => h.disallow('a', 'api.example.com'), /was not allowed api\.example\.com/);
   });
 
@@ -434,13 +434,22 @@ describe('allow and disallow', () => {
     assert.throws(() => h.allow('a', '*.example.com'), /is not a host name/);
   });
 
-  it('forgets the hosts with the worker, whether it is discarded or done', () => {
+  it('refuses a worker whose name the proxy could not recognise', () => {
+    const { h, remote } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a-' });
+    assert.throws(() => h.allow('a-', 'api.example.com'), /can't recognise a- by name/);
+  });
+
+  it('forgets what a worker was allowed and refused, whether it is discarded or done', () => {
     const { h, remote, home } = machine();
     for (const end of [h.discard, h.retire]) {
       h.start({ repo: 'repo' }, { from: remote, name: 'a' });
       h.allow('a', 'api.example.com');
+      const refused = ['', '.1'].map((full) => join(home, `reach/log/harness-repo-a.refused.jsonl${full}`));
+      const opened = join(home, 'reach/log/harness-repo-a.opened.jsonl');
+      for (const file of [...refused, opened]) writeFileSync(file, '{}\n');
       end('repo/a');
-      assert.equal(existsSync(join(home, 'reach/hosts/harness-repo-a')), false);
+      assert.deepEqual([join(home, 'reach/hosts/harness-repo-a'), ...refused, opened].map((path) => existsSync(path)), [false, false, false, true]);
     }
   });
 });

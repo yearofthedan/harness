@@ -1,30 +1,29 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReachList } from '../../ports/reach.ts';
 
-// One file a worker, named after its container, which the proxy reads through a mount of the folder. Its log outlives the worker.
 export const reachFiles = (home: string): ReachList => {
-  const dir = join(home, 'reach', 'hosts');
+  const allowed = join(home, 'reach', 'hosts');
   const log = join(home, 'reach', 'log');
-  const folders = () => {
-    for (const folder of [dir, log]) mkdirSync(folder, { recursive: true });
-    return { hosts: dir, log };
-  };
-  const linesOf = (path: string) => existsSync(path) ? readFileSync(path, 'utf8') : '';
-  const file = (container: string) => join(dir, container);
+  const refusalFiles = (container: string) => ['.1', ''].map((full) => join(log, `${container}.refused.jsonl${full}`));
   return {
-    folders,
-    hosts: (container) => linesOf(file(container)).split('\n').filter(Boolean),
-    refusals: (container) => linesOf(join(log, `${container}.refused.jsonl`)),
-    set(container, hosts) {
-      folders();
-      if (hosts.length === 0) {
-        rmSync(file(container), { force: true });
-        return;
-      }
-      const next = join(dir, `.${container}.tmp`);
-      writeFileSync(next, `${hosts.join('\n')}\n`);
-      renameSync(next, file(container));
+    folders() {
+      for (const folder of [allowed, log]) mkdirSync(folder, { recursive: true });
+      return { hosts: allowed, log };
     },
+    hosts(container) {
+      const dir = join(allowed, container);
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    },
+    allow(container, host) {
+      mkdirSync(join(allowed, container), { recursive: true });
+      writeFileSync(join(allowed, container, host), '');
+    },
+    disallow: (container, host) => rmSync(join(allowed, container, host), { force: true }),
+    forget(container) {
+      rmSync(join(allowed, container), { recursive: true, force: true });
+      for (const file of refusalFiles(container)) rmSync(file, { force: true });
+    },
+    refusals: (container) => refusalFiles(container).map((file) => existsSync(file) ? readFileSync(file, 'utf8') : '').join(''),
   };
 };

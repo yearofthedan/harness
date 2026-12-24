@@ -66,7 +66,7 @@ project:
               description: 'Running a host command, and recording the pid of a process left running in the background'
               files: process.ts
             reach:
-              description: 'The hosts each worker may reach beyond those every worker may'
+              description: 'The hosts allowed for one worker only, and the log of those the proxy refused it'
               files: reach.ts
             runs:
               description: "Each run's record and ship log, its ship requests, their answers and output logs, its bundles, its ship lock, and when the watcher last saw it"

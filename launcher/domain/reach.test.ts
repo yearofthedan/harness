@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { hostName, refusedHosts } from './reach.ts';
+import { hostName, nameableContainer, refusedHosts } from './reach.ts';
 
 describe('hostName', () => {
   it('reads a host, also from a pasted URL', () => {
@@ -35,8 +35,19 @@ describe('refusedHosts', () => {
     assert.deepEqual(refusedHosts('', [], day), []);
   });
 
+  it('leaves out a name that could not be allowed', () => {
+    assert.deepEqual(refusedHosts(log([1, '10.0.0.1'], [2, 'a_b.com'], [3, 'host.docker.internal'], [4, 'one.com']), [], 5), ['one.com']);
+  });
+
   it('keeps the latest twenty of a flood', () => {
     const hosts = refusedHosts(log(...Array.from({ length: 500 }, (_, n): [number, string] => [n, `h${n}.com`])), [], 500);
     assert.deepEqual([hosts.length, hosts[0]], [20, 'h499.com']);
+  });
+});
+
+describe('nameableContainer', () => {
+  it('takes a container that DNS can name', () => {
+    for (const name of ['harness-warp-a', 'harness-my.repo-a', 'harness-my_repo-a', `harness-${'a'.repeat(55)}`]) assert.equal(nameableContainer(name), true, name);
+    for (const name of ['harness-warp-a-', 'harness-my.-repo-a', 'harness-my..repo', `harness-${'a'.repeat(56)}`]) assert.equal(nameableContainer(name), false, name);
   });
 });

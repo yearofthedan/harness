@@ -5,7 +5,6 @@ import (
 	"sync"
 )
 
-// capped closes a connection from an address that already holds `each`, so that one worker can't take them all.
 type capped struct {
 	net.Listener
 	each int

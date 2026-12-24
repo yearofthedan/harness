@@ -11,8 +11,6 @@ const hostForm = (worker: Worker, token: string, action: 'allow' | 'disallow', l
 
 const list = (items: string[]) => items.length === 0 ? '' : `<ul class="hosts">${items.join('')}</ul>`;
 
-// What a worker can reach that others can't, and what the proxy refused it. omp itself tries hosts it can do without, so the refusals
-// start folded.
 export const reachBlock = (worker: Worker, token: string, autoShips: boolean): string => {
   const { id, hosts, refused } = worker;
   const allowed = hosts.length === 0 ? '' : `<div><small>also reaches ${hosts.map((host) => `<code>${escape(host)}</code>`).join(', ')}</small>`
