@@ -62,12 +62,13 @@ const oomKilledContainers = (commands: Commands, containers: string[]): Set<stri
     .filter(([, killed]) => killed === 'true').map(([name = '']) => name.replace(/^\//, '')));
 };
 
-const ensureProxy = (commands: Commands, image: string, reach: string): 'kept' | 'started' | 'replaced' => {
+const ensureProxy = (commands: Commands, image: string, reach: { hosts: string; log: string }): 'kept' | 'started' | 'replaced' => {
   if (!exists(commands, 'network', network)) commands.run('docker', ['network', 'create', '--internal', network]);
   const found = exists(commands, 'container', proxy);
   if (found && runsImage(commands, proxy, image)) return 'kept';
   if (found) commands.run('docker', ['rm', '-f', proxy], { quiet: true });
-  commands.run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', ...confined, '-v', `${reach}:/reach:ro`, image]);
+  commands.run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', ...confined, '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
+    '--memory', '256m', '-v', `${reach.hosts}:/reach:ro`, '-v', `${reach.log}:/log`, image]);
   commands.run('docker', ['network', 'connect', network, proxy]);
   return found ? 'replaced' : 'started';
 };
@@ -107,9 +108,6 @@ export const docker = (commands: Commands, screen: Screen = process.stdout): Run
   },
   ensureProxy(image, reach) {
     return ensureProxy(commands, image, reach);
-  },
-  proxyLog() {
-    return tryDockerOutput(commands, ['logs', '--since', '24h', '--tail', '2000', proxy]) ?? '';
   },
   version(container) {
     const value = tryDockerOutput(commands, ['container', 'inspect', '--format', `{{index .Config.Labels "${versionLabel}"}}`, container]);

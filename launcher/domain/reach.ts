@@ -1,4 +1,7 @@
-export type Refusal = { at: number; worker: string; host: string };
+type Refusal = { at: number; host: string };
+
+const recentMs = 24 * 60 * 60_000;
+const shownHosts = 20;
 
 const hostPattern = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -13,16 +16,16 @@ export const hostName = (text: string): string => {
 
 const refusal = (line: string): Refusal[] => {
   try {
-    const { at, worker, host } = JSON.parse(line);
-    return typeof at === 'number' && typeof worker === 'string' && typeof host === 'string' ? [{ at, worker, host }] : [];
+    const { at, host } = JSON.parse(line);
+    return typeof at === 'number' && typeof host === 'string' ? [{ at, host }] : [];
   } catch {
     return [];
   }
 };
 
-// The hosts the proxy's log says it refused a worker, the latest first, without those it has been allowed since.
-export const refusedHosts = (log: string, worker: string, allowed: string[]): string[] => {
-  const hosts = log.split('\n').flatMap(refusal).filter((refused) => refused.worker === worker)
+// The latest hosts the proxy's log says it refused a worker in the last day, without those it has been allowed since.
+export const refusedHosts = (log: string, allowed: string[], now: number): string[] => {
+  const hosts = log.split('\n').flatMap(refusal).filter(({ at }) => now - at < recentMs)
     .sort((a, b) => b.at - a.at).map(({ host }) => host);
-  return [...new Set(hosts)].filter((host) => !allowed.includes(host));
+  return [...new Set(hosts)].filter((host) => !allowed.includes(host)).slice(0, shownHosts);
 };

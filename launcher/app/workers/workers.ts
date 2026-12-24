@@ -20,7 +20,6 @@ const hasOldSettings = (setup: Setup, { settings }: RunRecord) =>
 export const workers = (setup: Setup): Worker[] => {
   const { runtime, runs } = setup;
   const containers = new Map(runtime.list().map((container) => [container.change, container]));
-  const proxyLog = runtime.proxyLog();
   return runs.changes().sort((a, b) => `${a.repo}/${a.change}`.localeCompare(`${b.repo}/${b.change}`)).flatMap((changeId) => {
     const record = runs.read(changeId);
     if (record === undefined) return [];
@@ -34,7 +33,7 @@ export const workers = (setup: Setup): Worker[] => {
       tools: record.tools, toolHistory: record.toolHistory, oldImage: record.layer !== setup.layer,
       oldSettings: hasOldSettings(setup, record),
       oomKilled: container?.oomKilled === true, links: (record.ports ?? []).map(link),
-      hosts, refused: refusedHosts(proxyLog, containerOf(changeId), hosts),
+      hosts, refused: refusedHosts(setup.reach.refusals(containerOf(changeId)), hosts, Date.now()),
     };
   });
 };

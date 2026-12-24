@@ -7,7 +7,7 @@ export const allow = (setup: Setup, id: string, text: string) => {
   const { container } = load(setup, id);
   const hosts = setup.reach.hosts(container);
   if (!hosts.includes(host)) setup.reach.set(container, [...hosts, host].sort());
-  setup.runtime.ensureProxy(setup.proxyImage, setup.reach.folder());
+  setup.runtime.ensureProxy(setup.proxyImage, setup.reach.folders());
   setup.say(`${id} may reach ${host} until it is done or discarded, or harness disallow ${id} ${host}`);
 };
 

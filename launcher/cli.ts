@@ -283,7 +283,7 @@ const probes: Probes = {
   },
   proxy: () => {
     try {
-      docker(commands).ensureProxy(proxyImage.ref, reach.folder());
+      docker(commands).ensureProxy(proxyImage.ref, reach.folders());
       return undefined;
     } catch (error) {
       return `harness-proxy did not start: ${error instanceof Error ? error.message : error}`;
