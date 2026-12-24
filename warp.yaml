@@ -1,15 +1,15 @@
 tsconfig: tsconfig.json
 project:
   description: 'Runs each agent change in its own container, and ships what the host has checked'
-  ruleset: [warp:boundaries, warp:cohesion, warp:coupling]
+  ruleset: [warp:boundaries, warp:cohesion, warp:cohesion:opinionated, warp:coupling, warp:exposure]
   modules:
     launcher:
       description: 'The host-side harness command: starts, ships and discards workers, and runs the broker, gateway and dashboard'
       dir: launcher
-      ruleset: { rules: { module-dependencies: { ignore: [domain] } } }
+      ruleset: { rules: { too-many-dependencies: { ignore: [domain] } } }
       modules:
         domain:
-          description: 'The harness facts and rules that need no I/O: changes, runs, ship requests, the record of a running harness command, the network addresses the harness and its workers both use, and the settings carried into a worker. Every layer uses it, so module-dependencies leaves it out of the count'
+          description: 'The harness facts and rules that need no I/O: changes, runs, ship requests, the record of a running harness command, the network addresses the harness and its workers both use, and the settings carried into a worker. Every layer uses it'
           dir: domain
           dependencies: ['node:path']
           modules:
