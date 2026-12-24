@@ -17,7 +17,7 @@ describe('sessionTail', () => {
   it('shows what the agent said and the command it is running', () => {
     assert.deepEqual(tail(title, user, running), {
       title: 'Fix the load test', waiting: false, at: Date.parse(at),
-      events: ['you: fix the load test', 'I will run the check.', '$ bash ./do check'],
+      events: ['you: fix the load test', 'I will run the check.', '→ bash: ./do check'],
     });
   });
 
@@ -33,6 +33,27 @@ describe('sessionTail', () => {
     assert.equal(tail(asking)?.waiting, true);
     assert.equal(tail(failed)?.waiting, true);
     assert.deepEqual(tail(failed)?.events, ['error: overloaded']);
+  });
+
+  const calling = (...called: Record<string, unknown>[]) =>
+    message({ role: 'assistant', content: called.map((call) => ({ type: 'toolCall', arguments: {}, ...call })) });
+
+  it('says what a call is for rather than how it is made', () => {
+    assert.deepEqual(tail(calling(
+      { name: 'bash', intent: 'Running the check', arguments: { command: 'cd /work; ./do check' } },
+      { name: 'eval', arguments: { language: 'py', title: 'count tokens' } },
+      { name: 'task', arguments: { tasks: [{ name: 'Block1', task: 'build it' }, { task: 'review it' }] } },
+      { name: 'ask', arguments: { questions: [{ question: 'Merge now?' }] } },
+    ))?.events, ['→ bash: Running the check', '→ eval: count tokens', '→ task: Block1, review it', '→ ask: Merge now?']);
+    assert.equal(tail(calling({ name: 'bash', arguments: { command: 'x'.repeat(300) } }))?.events[0]?.length, 90);
+  });
+
+  it('leaves out waits and todos, and says once when the agent is idle until something reports back', () => {
+    const wait = calling({ name: 'wait' });
+    const waited = tail(user, calling({ name: 'todo' }), wait, result, wait, result);
+    assert.deepEqual(waited?.events, ['you: fix the load test', '… waiting for a subagent or background command']);
+    assert.equal(waited?.waiting, false);
+    assert.deepEqual(tail(user, wait, result, done)?.events, ['you: fix the load test', 'It passes.']);
   });
 
   it('skips a line cut in half and entries it does not know, and keeps only the latest events', () => {

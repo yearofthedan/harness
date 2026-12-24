@@ -1,11 +1,12 @@
 export type SessionTail = { title?: string; waiting: boolean; at: number; events: string[] };
 
-type Part = { type?: string; text?: string; name?: string; arguments?: Record<string, unknown> };
+type Part = { type?: string; text?: string; name?: string; intent?: string; arguments?: Record<string, unknown> };
 type Message = { role?: string; content?: string | Part[]; stopReason?: string; errorMessage?: string };
 type Entry = { type?: string; title?: string; timestamp?: string; message?: Message };
 
 const shownEvents = 4;
-const shownLength = 200;
+const textLength = 200;
+const callLength = 90;
 
 const parsed = (line: string): Entry[] => {
   try {
@@ -16,25 +17,43 @@ const parsed = (line: string): Entry[] => {
   }
 };
 
-const short = (text: string) => {
+const cut = (text: string, length: number) => {
   const line = text.trim().replace(/\s+/g, ' ');
-  return line.length > shownLength ? `${line.slice(0, shownLength - 1)}…` : line;
+  return line.length > length ? `${line.slice(0, length - 1)}…` : line;
 };
+
+const short = (text: string) => cut(text, textLength);
 
 const parts = ({ content }: Message): Part[] =>
   typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
 
 const calls = (message: Message) => parts(message).filter((part) => part.type === 'toolCall');
 
-const callLine = ({ name = 'tool', arguments: given = {} }: Part) => {
-  const subject = ['command', 'path', 'file_path', 'pattern', 'query', 'url'].map((key) => given[key]).find((value) => typeof value === 'string');
-  return `$ ${name}${subject === undefined ? '' : ` ${subject}`}`;
+const textOf = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
+
+const items = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === 'object' && item !== null) : [];
+
+// What a call is for: a question, the agents it starts, the intent omp records with it, or its plainest argument.
+const purpose = ({ intent, arguments: given = {} }: Part) => {
+  const asked = items(given.questions).flatMap((question) => textOf(question.question) ?? []);
+  const started = items(given.tasks).flatMap((task) => textOf(task.name) ?? textOf(task.task) ?? []);
+  return textOf(asked.join(' ')) ?? textOf(started.join(', ')) ?? textOf(intent)
+    ?? ['i', 'title', 'name', 'command', 'path', 'file_path', 'pattern', 'query', 'url', 'task'].map((key) => textOf(given[key])).find(Boolean);
+};
+
+const housekeeping = ['wait', 'todo'];
+
+const callLine = (call: Part): string[] => {
+  if (housekeeping.includes(call.name ?? '')) return [];
+  const why = purpose(call);
+  return [cut(`→ ${call.name ?? 'tool'}${why === undefined ? '' : `: ${why}`}`, call.name === 'ask' ? textLength : callLength)];
 };
 
 const lines = (message: Message): string[] => {
   if (message.role !== 'user' && message.role !== 'assistant') return [];
   const said = parts(message).flatMap((part) => part.type === 'text' && part.text?.trim() ? [part.text]
-    : part.type === 'toolCall' ? [callLine(part)] : []);
+    : part.type === 'toolCall' ? callLine(part) : []);
   const shown = message.role === 'user' ? said.map((text) => `you: ${text}`) : said;
   return [...shown, ...(message.errorMessage ? [`error: ${message.errorMessage}`] : [])].map(short);
 };
@@ -45,6 +64,10 @@ const waitsForYou = (message: Message) => {
   const called = calls(message);
   return called.length === 0 || called.some((call) => call.name === 'ask');
 };
+
+// The agent's last call is `wait`, so it is idle until a subagent or background command reports back.
+const idles = (messages: Message[]) =>
+  calls(messages.findLast(({ role }) => role !== 'toolResult') ?? {}).some((call) => call.name === 'wait');
 
 // Reads the end of an omp session file, skipping any line it cannot parse. Undefined when that holds no message.
 export const sessionTail = (text: string): SessionTail | undefined => {
@@ -57,6 +80,7 @@ export const sessionTail = (text: string): SessionTail | undefined => {
     ...(title ? { title: short(title) } : {}),
     waiting: waitsForYou(last.message),
     at: Date.parse(last.timestamp ?? ''),
-    events: messages.flatMap(({ message }) => lines(message)).slice(-shownEvents),
+    events: [...messages.flatMap(({ message }) => lines(message)),
+      ...(idles(messages.map(({ message }) => message)) ? ['… waiting for a subagent or background command'] : [])].slice(-shownEvents),
   };
 };
