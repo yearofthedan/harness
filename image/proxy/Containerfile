@@ -1,9 +1,16 @@
-FROM node:26-alpine
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY image/proxy/go.mod image/proxy/go.sum ./
+RUN go mod download
+COPY image/proxy/*.go ./
+RUN CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /proxy .
 
+FROM alpine:3.23
 # socat serves the port relays, which run on this image too.
 RUN apk add --no-cache socat
-COPY image/proxy/proxy.ts image/proxy/allow /proxy/
+COPY --from=build /proxy /proxy/proxy
+COPY image/proxy/allow /proxy/
 
-USER node
+USER nobody
 EXPOSE 8888
-CMD ["node", "/proxy/proxy.ts"]
+CMD ["/proxy/proxy"]

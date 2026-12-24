@@ -68,7 +68,7 @@ const ensureProxy = (commands: Commands, image: string, reach: { hosts: string; 
   if (found && runsImage(commands, proxy, image)) return 'kept';
   if (found) commands.run('docker', ['rm', '-f', proxy], { quiet: true });
   commands.run('docker', ['run', '-d', '--name', proxy, '--restart', 'unless-stopped', ...confined, '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
-    '--memory', '256m', '-v', `${reach.hosts}:/reach:ro`, '-v', `${reach.log}:/log`, image]);
+    '--memory', '256m', '--log-opt', 'max-size=10m', '-v', `${reach.hosts}:/reach:ro`, '-v', `${reach.log}:/log`, image]);
   commands.run('docker', ['network', 'connect', network, proxy]);
   return found ? 'replaced' : 'started';
 };

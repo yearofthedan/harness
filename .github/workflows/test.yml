@@ -11,3 +11,10 @@ jobs:
         with:
           node-version: 26
       - run: ./do check
+  # The build runs the proxy's own tests, so neither a worker nor your machine needs Go.
+  proxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f image/proxy/Containerfile -t proxy .
+      - run: docker run --rm proxy socat -V
