@@ -35,7 +35,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
       git.cloneOnBranch(mirrorPath, checkout, change, base);
       const token = tokens.admit(container, setup.models);
       admitted = true;
-      runtime.ensureProxy(setup.proxyImage, setup.reach.folder());
+      runtime.ensureProxy(setup.proxyImage, setup.reach.folders());
       step(setup, `starting worker ${container} at ${base.slice(0, 7)}`);
       runs.makeRunFolders(changeId);
       runtime.startWorker(container, id, environment.image, mounts(setup, changeId));

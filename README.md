@@ -241,7 +241,15 @@ one more, over HTTPS on port 443, from its next connection on and without a rest
 connection already open stays open, and the host goes with the change when it is done or discarded. A host is one full name: no
 wildcards, no addresses, and none of your own machine's names. Only the host side can allow one; an agent has no way to.
 
-The proxy tells workers apart by their address on the `harness` network and reads each one's hosts from `~/.harness/reach/`. Workers
+An allowed host can receive whatever the worker holds, its repo's history included, and what the agent reads there can steer it. A
+service that anyone can hold an account on, such as `api.github.com` or a storage host, hands both to strangers. The dashboard warns
+when a worker with hosts of its own is in a repo on the auto-ship list. The names in the refused list come from the agent, so read
+one before allowing it.
+
+The proxy tells workers apart by their address on the `harness` network and reads each one's hosts from `~/.harness/reach/hosts/`. It
+dials public addresses only, so a name that points at your machine or network fails even when allowed, and holds at most 128
+connections for each worker. `~/.harness/reach/log/<container>.opened.jsonl` records the allowed hosts a worker asked for, at most once a
+minute for each, and stays when the worker goes. Workers
 can reach each other, so this is no wall between two that cooperate. The throwaway runner in which `ship` checks a change gets none of
 the worker's hosts, so a check that needs one fails there.
 

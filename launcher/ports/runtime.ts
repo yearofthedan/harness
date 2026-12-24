@@ -11,8 +11,7 @@ export type Runtime = {
   hasImage(ref: string): boolean;
   startRelays(change: string, worker: string, ports: Forward[], image: string): Forward[];
   removeRelays(change: string): void;
-  ensureProxy(image: string, reach: string): 'kept' | 'started' | 'replaced';
-  proxyLog(): string;
+  ensureProxy(image: string, reach: { hosts: string; log: string }): 'kept' | 'started' | 'replaced';
   version(container: string): string | undefined;
   startGateway(spec: GatewaySpec): void;
   state(container: string): string | undefined;

@@ -90,7 +90,7 @@ const gatewaySpec = (
 const ensureImagesAndProxy = ({ worker, proxy, reach, context, say }: GatewaySetup, runtime: Runtime) => {
   if (worker.ensure()) say(`built ${worker.ref}`);
   if (runtime.ensureImage(proxy, context)) say(`built ${proxy.ref}`);
-  if (runtime.ensureProxy(proxy.ref, reach.folder()) === 'replaced') say('harness-proxy replaced: it ran an older image');
+  if (runtime.ensureProxy(proxy.ref, reach.folders()) === 'replaced') say('harness-proxy replaced: it ran an older image');
 };
 
 const brokerControl = ({ host, say }: GatewaySetup, until: Poll) => {

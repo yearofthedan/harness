@@ -234,6 +234,13 @@ describe('dashboard', () => {
     assert.doesNotMatch(String((await board().ask('GET', '/')).body), /hosts? refused|also reaches/);
   });
 
+  it('warns when a worker with hosts of its own ships by itself', async () => {
+    const reaching = { ...running, hosts: ['api.example.com'] };
+    assert.match(String((await board([], [], [reaching], ['warp']).ask('GET', '/')).body), /⚠ auto-ship is on/);
+    assert.doesNotMatch(String((await board([], [], [reaching], []).ask('GET', '/')).body), /⚠ auto-ship is on/);
+    assert.doesNotMatch(String((await board([], [], [running], ['warp']).ask('GET', '/')).body), /⚠ auto-ship is on/);
+  });
+
   it('allows and disallows a host for one change, and nothing that is not a host name', async () => {
     const { ask, spawned } = board();
     const post = (action: string, host: string, change = running.id) =>

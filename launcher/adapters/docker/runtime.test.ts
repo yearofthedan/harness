@@ -18,15 +18,15 @@ describe('ensureProxy', () => {
 
   it('keeps a proxy that runs the current image', () => {
     const { calls, runtime } = machine('sha256:new');
-    runtime.ensureProxy('harness-proxy', '/home/me/.harness/reach');
+    runtime.ensureProxy('harness-proxy', { hosts: '/reach/hosts', log: '/reach/log' });
     assert.equal(calls.some((call) => call.startsWith('run ')), false);
   });
 
   it('replaces a proxy built from an older image', () => {
     const { calls, runtime } = machine('sha256:old');
-    runtime.ensureProxy('harness-proxy', '/home/me/.harness/reach');
+    runtime.ensureProxy('harness-proxy', { hosts: '/reach/hosts', log: '/reach/log' });
     assert.ok(calls.includes('rm -f harness-proxy'));
-    assert.ok(calls.some((call) => call.startsWith('run -d --name harness-proxy') && call.includes('-v /home/me/.harness/reach:/reach:ro')));
+    assert.ok(calls.some((call) => call.startsWith('run -d --name harness-proxy') && call.includes('-v /reach/hosts:/reach:ro -v /reach/log:/log ')));
   });
 });
 

@@ -8,7 +8,6 @@ import { workerTokensFile } from '../../adapters/files/worker-tokens.ts';
 import { hostGit } from '../../adapters/git/git.ts';
 import { runFiles } from '../../adapters/files/runs.ts';
 import { reachFiles } from '../../adapters/files/reach.ts';
-import type { Refusal } from '../../domain/reach.ts';
 import { scratchFolders } from '../../adapters/files/scratch.ts';
 import { harness, type Identity } from './harness.ts';
 import type { Command } from '../../ports/environment.ts';
@@ -46,7 +45,6 @@ type LocalRuntime = Runtime & {
   containers: Map<string, string>; mounts: Map<string, string[]>; installs: string[][]; sessions: string[][]; gateway: string;
   image: string; killed: Set<string>; stopped: Set<string>; attached: string[]; images: Map<string, string>;
   relays: Map<string, Forward[]>; ran: string[][]; taken: Set<number>;
-  refusals: Refusal[];
 };
 
 const omp = { report: '' };
@@ -103,10 +101,6 @@ const localRuntime = (root: string): LocalRuntime => {
     sessions,
     gateway: 'running',
     ensureProxy: () => 'kept' as const,
-    proxyLog() {
-      return this.refusals.map((refusal) => JSON.stringify(refusal)).join('\n');
-    },
-    refusals: [],
     startGateway() {},
     state(container) {
       return container === 'harness-gateway' ? this.gateway : containers.has(container) ? state(container) : undefined;
@@ -417,17 +411,19 @@ describe('refresh', () => {
 
 describe('allow and disallow', () => {
   it('lets one worker reach a host, which the proxy reads from a file named after its container', () => {
-    const { h, remote, home, runtime } = machine();
+    const { h, remote, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     h.start({ repo: 'repo' }, { from: remote, name: 'b' });
-    runtime.refusals.push({ at: 1, worker: 'harness-repo-a', host: 'api.example.com' }, { at: 2, worker: 'harness-repo-a', host: 'other.com' });
+    mkdirSync(join(home, 'reach/log'), { recursive: true });
+    writeFileSync(join(home, 'reach/log/harness-repo-a.refused.jsonl'),
+      ['api.example.com', 'other.com'].map((host, n) => JSON.stringify({ at: Date.now() + n, host })).join('\n'));
     assert.deepEqual(h.workers().map(({ hosts, refused }) => [hosts, refused]), [[[], ['other.com', 'api.example.com']], [[], []]]);
     h.allow('a', 'https://api.example.com/v1');
     h.allow('a', 'api.example.com');
-    assert.equal(readFileSync(join(home, 'reach/harness-repo-a'), 'utf8'), 'api.example.com\n');
+    assert.equal(readFileSync(join(home, 'reach/hosts/harness-repo-a'), 'utf8'), 'api.example.com\n');
     assert.deepEqual(h.workers().map(({ hosts, refused }) => [hosts, refused]), [[['api.example.com'], ['other.com']], [[], []]]);
     h.disallow('a', 'api.example.com');
-    assert.equal(existsSync(join(home, 'reach/harness-repo-a')), false);
+    assert.equal(existsSync(join(home, 'reach/hosts/harness-repo-a')), false);
     assert.throws(() => h.disallow('a', 'api.example.com'), /was not allowed api\.example\.com/);
   });
 
@@ -444,7 +440,7 @@ describe('allow and disallow', () => {
       h.start({ repo: 'repo' }, { from: remote, name: 'a' });
       h.allow('a', 'api.example.com');
       end('repo/a');
-      assert.equal(existsSync(join(home, 'reach/harness-repo-a')), false);
+      assert.equal(existsSync(join(home, 'reach/hosts/harness-repo-a')), false);
     }
   });
 });

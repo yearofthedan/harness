@@ -25,12 +25,18 @@ describe('hostName', () => {
 });
 
 describe('refusedHosts', () => {
-  const log = [{ at: 1, worker: 'a', host: 'one.com' }, { at: 2, worker: 'b', host: 'two.com' }, { at: 3, worker: 'a', host: 'three.com' },
-    { at: 4, worker: 'a', host: 'one.com' }].map((line) => JSON.stringify(line)).concat('Error: noise', 'null', '{"at":5}').join('\n');
+  const day = 24 * 60 * 60_000;
+  const log = (...refused: [number, string][]) => refused.map(([at, host]) => JSON.stringify({ at, host })).concat('Error: noise', 'null', '{"at":5}').join('\n');
 
-  it("lists a worker's refused hosts once each, the latest first, without those allowed since", () => {
-    assert.deepEqual(refusedHosts(log, 'a', []), ['one.com', 'three.com']);
-    assert.deepEqual(refusedHosts(log, 'a', ['one.com']), ['three.com']);
-    assert.deepEqual(refusedHosts('', 'a', []), []);
+  it('lists the hosts refused in the last day once each, the latest first, without those allowed since', () => {
+    const refused = log([day, 'one.com'], [day + 1, 'two.com'], [day + 2, 'one.com'], [1, 'old.com']);
+    assert.deepEqual(refusedHosts(refused, [], day + 5), ['one.com', 'two.com']);
+    assert.deepEqual(refusedHosts(refused, ['one.com'], day + 5), ['two.com']);
+    assert.deepEqual(refusedHosts('', [], day), []);
+  });
+
+  it('keeps the latest twenty of a flood', () => {
+    const hosts = refusedHosts(log(...Array.from({ length: 500 }, (_, n): [number, string] => [n, `h${n}.com`])), [], 500);
+    assert.deepEqual([hosts.length, hosts[0]], [20, 'h499.com']);
   });
 });
