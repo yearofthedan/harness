@@ -1,15 +1,17 @@
 import { join } from 'node:path';
 import type { ShipRequest } from '../../domain/requests.ts';
+import { refusedHosts } from '../../domain/reach.ts';
 import { type RecordedTools, type RunRecord, type Ship, shipped, workerState } from '../../domain/run.ts';
 import { type SessionTail, sessionTail, turnOf } from '../../domain/session.ts';
 import { oomKilledNote, stoppedNote } from '../wording.ts';
-import { load } from './load.ts';
+import { containerOf, load } from './load.ts';
 import type { Setup } from './setup.ts';
 import { agentFiles, link, settingsDigest } from './worker-container.ts';
 
 export type Worker = {
   id: string; repo: string; state: string; stuck?: string; ships: Ship[]; requests: ShipRequest[]; age?: string; base: string;
   tools: RecordedTools; toolHistory: RecordedTools[]; oldImage: boolean; oldSettings: boolean; oomKilled: boolean; links: string[];
+  hosts: string[]; refused: string[];
 };
 
 const hasOldSettings = (setup: Setup, { settings }: RunRecord) =>
@@ -18,18 +20,21 @@ const hasOldSettings = (setup: Setup, { settings }: RunRecord) =>
 export const workers = (setup: Setup): Worker[] => {
   const { runtime, runs } = setup;
   const containers = new Map(runtime.list().map((container) => [container.change, container]));
+  const proxyLog = runtime.proxyLog();
   return runs.changes().sort((a, b) => `${a.repo}/${a.change}`.localeCompare(`${b.repo}/${b.change}`)).flatMap((changeId) => {
     const record = runs.read(changeId);
     if (record === undefined) return [];
     const { repo } = changeId;
     const id = `${repo}/${changeId.change}`;
     const container = containers.get(id);
+    const hosts = setup.reach.hosts(containerOf(changeId));
     return {
       id, repo, state: workerState(record, container), stuck: record.stuck, ships: runs.ships(changeId),
       requests: runs.requests(changeId), age: container?.age, base: record.base,
       tools: record.tools, toolHistory: record.toolHistory, oldImage: record.layer !== setup.layer,
       oldSettings: hasOldSettings(setup, record),
       oomKilled: container?.oomKilled === true, links: (record.ports ?? []).map(link),
+      hosts, refused: refusedHosts(proxyLog, containerOf(changeId), hosts),
     };
   });
 };

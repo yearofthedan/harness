@@ -10,7 +10,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | Part | Runs | Holds |
 | --- | --- | --- |
 | Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the Ponytail, snippets and harness plugins, its own gateway token |
-| `harness-proxy` | Container on `harness` and the default network | Allowlist proxy to the npm registry on 8888 |
+| `harness-proxy` | Container on `harness` and the default network | Proxy on 8888 that tunnels HTTPS to the npm registry, and to the hosts [allowed for the worker that asks](#a-workers-own-hosts) |
 | `harness-<repo>-<change>-port-<port>`, one per forwarded port | Container on `harness` and the default network | Publishes the worker's port on the Mac's 127.0.0.1 |
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
 | `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
@@ -156,6 +156,7 @@ harness attach hopeful-otter            # the worker's omp runs in tmux; detach 
 harness refresh hopeful-otter           # environment from main, current tools and plugins, omp on the same session
 harness ship hopeful-otter              # rebase its commits onto main, check them, push them to main; it keeps running
 harness ship hopeful-otter --branch 274-fix-export-surface   # or push them to a branch of that name
+harness allow hopeful-otter api.example.com   # let this worker, and no other, reach a host
 harness discard hopeful-otter           # drops the change: worker, token and record; asks first if work would be lost
 ```
 
@@ -233,6 +234,20 @@ worker, its token and its run.
 `refresh` moves a worker onto a new container when its image has changed or its request or shared folder is missing
 on the host.
 
+## A worker's own hosts
+
+Every worker reaches the hosts in [`image/proxy/allow`](image/proxy/allow). `harness allow <change> <host>` lets one worker reach
+one more, over HTTPS on port 443, from its next connection on and without a restart. `harness disallow` takes it back, though a
+connection already open stays open, and the host goes with the change when it is done or discarded. A host is one full name: no
+wildcards, no addresses, and none of your own machine's names. Only the host side can allow one; an agent has no way to.
+
+The proxy tells workers apart by their address on the `harness` network and reads each one's hosts from `~/.harness/reach/`. Workers
+can reach each other, so this is no wall between two that cooperate. The throwaway runner in which `ship` checks a change gets none of
+the worker's hosts, so a check that needs one fails there.
+
+The dashboard lists the hosts the proxy refused each worker in the last day, with a button that allows them. omp tries some hosts of
+its own when it starts and works without them.
+
 ## The shared folder
 
 Each worker has a folder it shares with the host, `~/.harness/shared/<repo>/<change>/` on the host and
@@ -260,13 +275,14 @@ The folder's path names the worker each incident came from.
   ([Shipping from the worker](#shipping-from-the-worker));
 - a card per change, the stuck ones first, then those waiting for you: its state and why it is stuck if it is, the title
   and latest events of its omp session, its forwarded ports, its ships so far, the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image or omp settings are old;
-- under a card's **more**: refresh, ship to another branch, discard, the `harness attach` command, each omp session's
+- on a card, the hosts only that worker may reach and those the proxy refused it ([A worker's own hosts](#a-workers-own-hosts));
+- under a card's **more**: refresh, ship to another branch, discard, allowing or removing a host, the `harness attach` command, each omp session's
   transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, Ponytail, snippets
   and harness versions it runs;
 - how many lesson incidents wait to be assessed, on this machine and from each worker
   ([The shared folder](#the-shared-folder));
 - the runs: every `harness` command that changes something, from the page or a terminal, with its steps and output;
-- the hosts workers can reach through the proxy, from [`image/proxy/allow`](image/proxy/allow), the models the gateway
+- the hosts every worker can reach through the proxy, from [`image/proxy/allow`](image/proxy/allow), the models the gateway
   allows them, and the models your worker settings pick.
 
 A request's number links to what `harness ship` printed for it. An agent is waiting for you when omp

@@ -4,6 +4,7 @@ import type { Run } from '../../ports/process.ts';
 import type { RunStore } from '../../ports/runs.ts';
 import type { Scratch } from '../../ports/scratch.ts';
 import type { WorkerTokens } from '../../ports/worker-tokens.ts';
+import type { ReachList } from '../../ports/reach.ts';
 import type { Runtime } from '../../ports/runtime.ts';
 import { stepPrefix } from '../wording.ts';
 import type { CheckedEnvironment, Environment } from '../../ports/environment.ts';
@@ -20,6 +21,7 @@ export type Setup = {
   git: Git;
   tokens: WorkerTokens;
   runs: RunStore;
+  reach: ReachList;
   scratch: Scratch;
   models: string[];
   settings: () => string;

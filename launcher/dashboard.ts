@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Activity } from './domain/activity.ts';
+import { hostName } from './domain/reach.ts';
 import type { LessonInbox } from './domain/lessons.ts';
 import type { Peek, Worker } from './app/workers/harness.ts';
 import type { Reach } from './dashboard-reach.ts';
@@ -32,6 +33,8 @@ const actions: Record<string, { branch: boolean; argv: (id: string) => string[] 
   ship: { branch: true, argv: (id) => ['ship', id] },
   discard: { branch: false, argv: (id) => ['discard', id] },
 };
+
+const hostActions = ['allow', 'disallow'];
 
 const same = (a: string | undefined, b: string) =>
   a !== undefined && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -83,10 +86,21 @@ const setAutoShip = (setup: DashboardSetup, form: URLSearchParams) => {
   return backHome();
 };
 
+const hostArgv = (name: string, id: string, text: string): string[] | undefined => {
+  try {
+    return [name, id, hostName(text)];
+  } catch {
+    return undefined;
+  }
+};
+
 const actionArgv = (setup: DashboardSetup, form: URLSearchParams): string[] | undefined => {
-  const action = actions[form.get('action') ?? ''];
+  const name = form.get('action') ?? '';
   const id = form.get('change') ?? '';
-  if (!action || !setup.workers().some((worker) => worker.id === id)) return undefined;
+  if (!setup.workers().some((worker) => worker.id === id)) return undefined;
+  if (hostActions.includes(name)) return hostArgv(name, id, form.get('host') ?? '');
+  const action = actions[name];
+  if (!action) return undefined;
   const branch = action.branch ? (form.get('branch') ?? '').trim() : '';
   return [...action.argv(id), ...(branch ? [`--branch=${branch}`] : [])];
 };
@@ -147,7 +161,7 @@ const postRoute = (setup: DashboardSetup, launch: (argv: string[]) => void, url:
   if (url.pathname === '/auto-ship') return setAutoShip(setup, form);
   if (url.pathname !== '/action') return page(404, 'not found');
   const argv = actionArgv(setup, form);
-  if (argv === undefined) return page(400, 'unknown action or change');
+  if (argv === undefined) return page(400, 'unknown action or change, or not a host name such as api.example.com');
   launch(argv);
   return backHome();
 };

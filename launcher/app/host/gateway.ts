@@ -2,6 +2,7 @@ import type { BrokerState, BrokerHost } from '../../ports/broker.ts';
 import { brokerPort, gatewayName, gatewayPort } from '../../domain/addresses.ts';
 import { stepPrefix } from '../wording.ts';
 import type { Image } from '../../ports/images.ts';
+import type { ReachList } from '../../ports/reach.ts';
 import type { GatewaySpec, Runtime } from '../../ports/runtime.ts';
 
 type GatewaySetup = {
@@ -12,6 +13,7 @@ type GatewaySetup = {
   hostName: string;
   worker: { ref: string; ensure(): boolean };
   proxy: Image;
+  reach: ReachList;
   context: string;
   say: (line: string) => void;
   wait?: (ms: number) => Promise<void>;
@@ -85,10 +87,10 @@ const gatewaySpec = (
     'omp', 'auth-gateway', 'serve', '--bind', `0.0.0.0:${gatewayPort}`, '--clients', '/gateway/clients.json'],
 });
 
-const ensureImagesAndProxy = ({ worker, proxy, context, say }: GatewaySetup, runtime: Runtime) => {
+const ensureImagesAndProxy = ({ worker, proxy, reach, context, say }: GatewaySetup, runtime: Runtime) => {
   if (worker.ensure()) say(`built ${worker.ref}`);
   if (runtime.ensureImage(proxy, context)) say(`built ${proxy.ref}`);
-  if (runtime.ensureProxy(proxy.ref) === 'replaced') say('harness-proxy replaced: it ran an older image');
+  if (runtime.ensureProxy(proxy.ref, reach.folder()) === 'replaced') say('harness-proxy replaced: it ran an older image');
 };
 
 const brokerControl = ({ host, say }: GatewaySetup, until: Poll) => {

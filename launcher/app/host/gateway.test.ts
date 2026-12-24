@@ -71,6 +71,7 @@ const machine = (options: { heldBy?: number; brokerAnswers?: boolean; gatewayAns
   const control = gatewayControl({
     gatewayFolder: '/home/.harness/gateway', runtime, host, hostName: 'host.lima.internal', context: '/harness',
     worker: { ref: 'harness-worker:w1', ensure: () => runtime.ensureImage({ name: 'harness-worker', ref: 'harness-worker:w1', dir: 'w', containerfile: 'w' }, '/harness') },
+    reach: { folder: () => '/home/.harness/reach', hosts: () => [], set() {} },
     proxy: { name: 'harness-proxy', ref: 'harness-proxy:p1', dir: 'p', containerfile: 'p' },
     versions: () => ({ ...versions }),
     say: (line) => said.push(line),
