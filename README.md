@@ -258,8 +258,8 @@ The folder's path names the worker each incident came from.
   header is cut while a change is stuck;
 - a section per repo, with a switch that adds it to or removes it from the auto-ship list
   ([Shipping from the worker](#shipping-from-the-worker));
-- a card per change, the stuck ones first: its state and why it is stuck if it is, its forwarded ports, its ships so far,
-  the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image or omp settings are old;
+- a card per change, the stuck ones first, then those waiting for you: its state and why it is stuck if it is, the title
+  and latest events of its omp session, its forwarded ports, its ships so far, the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image or omp settings are old;
 - under a card's **more**: refresh, ship to another branch, discard, the `harness attach` command, each omp session's
   transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, Ponytail, snippets
   and harness versions it runs;
@@ -269,8 +269,9 @@ The folder's path names the worker each incident came from.
 - the hosts workers can reach through the proxy, from [`image/proxy/allow`](image/proxy/allow), the models the gateway
   allows them, and the models your worker settings pick.
 
-A request's number links to what `harness ship` printed for it. The page reloads itself every 15 seconds, or every 3
-while something runs, and waits while a **more** menu is open or text is selected.
+A request's number links to what `harness ship` printed for it. An agent is waiting for you when it
+has ended its turn or asked a question, and has no ship request still unanswered. The page reloads itself every 15 seconds, or every 3 while a
+command runs or an agent works, and waits while a **more** menu is open or text is selected.
 
 An action runs the same `harness` command, and its output appears on the page. The page can't answer discard's
 question, so a discard that would lose work keeps the change and says so.

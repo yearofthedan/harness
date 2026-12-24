@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Activity } from './domain/activity.js';
+import type { SessionTail } from './domain/session.ts';
 import type { LessonInbox } from './domain/lessons.ts';
 import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './app/workers/harness.ts';
@@ -22,7 +23,7 @@ const outputs: Record<string, string> = { 'snippets/calm-heron#4': 'running ./do
 
 const reach = { hosts: '# npm\n^registry\\.npmjs\\.org$\n^.+\\.example\\.com$\n', grants: ['anthropic/*'], roles: { default: 'anthropic/a:high' } };
 
-const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp'], lessons: LessonInbox[] = []) => {
+const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp'], lessons: LessonInbox[] = [], tails: Record<string, SessionTail> = {}) => {
   const spawned: string[][] = [];
   const switched: [string, boolean][] = [];
   const clock = 20_000;
@@ -31,7 +32,7 @@ const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [
     port: 7777,
     workers: () => workers,
     gateway: async () => ['broker running, pid 501', 'gateway harness-gateway running'],
-    sessions: (id) => (id === running.id ? ['sessions/--work--/2026_abc.jsonl'] : []),
+    peek: (id) => ({ files: id === running.id ? ['sessions/--work--/2026_abc.jsonl'] : [], tail: tails[id] }),
     transcript: () => Buffer.from('<html>transcript</html>'),
     now: () => clock,
     activities: () => runs,
@@ -198,6 +199,29 @@ describe('dashboard', () => {
     assert.equal(await refreshes(running), 2);
     assert.equal(await refreshes({ ...stopped, oldSettings: true }), 2);
     assert.equal(await refreshes(stopped), 1);
+  });
+
+  const said = (waiting: boolean, ...events: string[]): SessionTail => ({ title: 'Fix <load>', waiting, at: 20_000 - 180_000, events });
+  const idle: Worker = { ...running, id: 'warp/amber-hare' };
+
+  it('shows the end of each session, escaped, and refreshes quickly while an agent works', async () => {
+    const tails = { [running.id]: said(false, 'I will run it.', '$ bash echo "<b>"') };
+    const body = String((await board([], [], [running], [], [], tails).ask('GET', '/')).body);
+    assert.match(body, /<b>Fix &#60;load&#62;<\/b> <small>3m ago<\/small><pre>I will run it\.\n\$ bash echo &#34;&#60;b&#62;/);
+    assert.doesNotMatch(body, /waiting for you/);
+    assert.match(body, /http-equiv="refresh" content="3"/);
+  });
+
+  it('marks and counts the workers waiting for you, ahead of those still working', async () => {
+    const tails = { [running.id]: said(false, 'on it'), [idle.id]: said(true, 'Done.') };
+    const body = String((await board([], [], [running, idle], [], [], tails).ask('GET', '/')).body);
+    assert.match(body, /2 running, 1 waiting for you/);
+    assert.match(body, /<article class="running waiting"><h3>amber-hare<.*<article class="running"><h3>hopeful-otter</s);
+  });
+
+  it('does not call an agent waiting for its ship request to be waiting for you', async () => {
+    const body = String((await board([], [], [shipping], [], [], { [shipping.id]: said(true, 'Sent.') }).ask('GET', '/')).body);
+    assert.doesNotMatch(body, /waiting for you/);
   });
 
   it('says when a worker runs on old settings', async () => {

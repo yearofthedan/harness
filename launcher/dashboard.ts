@@ -1,16 +1,17 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Activity } from './domain/activity.ts';
 import type { LessonInbox } from './domain/lessons.ts';
-import type { Worker } from './app/workers/harness.ts';
+import type { Peek, Worker } from './app/workers/harness.ts';
 import type { Reach } from './dashboard-reach.ts';
-import { homePage, plainLines, requestPage } from './dashboard-page.ts';
+import { homePage, requestPage } from './dashboard-page.ts';
+import { plainLines } from './dashboard-runs.ts';
 
 type DashboardSetup = {
   token: string;
   port: number;
   workers: () => Worker[];
   gateway: () => Promise<string[]>;
-  sessions: (id: string) => string[];
+  peek: (id: string) => Peek;
   transcript: (id: string, session: string) => Buffer;
   activities: () => Activity[];
   alive: (pid: number) => boolean;
@@ -50,18 +51,18 @@ const runState = (setup: DashboardSetup, activity: Activity) => {
   return setup.alive(activity.pid) ? 'running' : 'stopped';
 };
 
-const sessionsOrNone = (setup: DashboardSetup, id: string) => {
+const peekOrNone = (setup: DashboardSetup, id: string): Peek => {
   try {
-    return setup.sessions(id);
+    return setup.peek(id);
   } catch {
-    return [];
+    return { files: [] };
   }
 };
 
 const transcriptPage = (setup: DashboardSetup, url: URL) => {
   const id = url.searchParams.get('change') ?? '';
   const session = url.searchParams.get('session') ?? '';
-  if (!setup.workers().some((worker) => worker.id === id) || !setup.sessions(id).includes(session)) {
+  if (!setup.workers().some((worker) => worker.id === id) || !peekOrNone(setup, id).files.includes(session)) {
     return page(404, 'no such transcript');
   }
   return page(200, setup.transcript(id, session));
@@ -107,12 +108,13 @@ const launcher = (spawn: DashboardSetup['spawn']) => {
 const renderHome = async (setup: DashboardSetup, output: (pid: number) => string | undefined, now: number) => {
   const workers = setup.workers();
   const listed = setup.autoShip();
+  const peeks = new Map(workers.map(({ id }) => [id, peekOrNone(setup, id)]));
   return page(200, homePage({
     token: setup.token,
     now,
     gateway: await setup.gateway(),
     workers,
-    sessions: (id) => sessionsOrNone(setup, id),
+    peek: (id) => peeks.get(id) ?? { files: [] },
     requestOutput: setup.requestOutput,
     reach: setup.reach(),
     lessons: setup.lessons(),

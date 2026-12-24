@@ -43,10 +43,13 @@ aside h2{margin-bottom:.75rem}aside h2+*~h2{margin-top:2.25rem}dl{display:grid;a
 .state b{font-weight:inherit}.stuck .state b{padding:.05rem .5rem .1rem;border-radius:.2rem;background:var(--text);color:var(--card);font-weight:700}
 .state b::before,.run.running summary::after,.run.failed summary::after{content:'';display:inline-block;width:.65em;height:.65em}
 .state b::before{margin-right:.4em;background:linear-gradient(90deg,var(--muted) 35%,#0000 0 65%,var(--muted) 0)}.run summary::after{margin-left:.5em}
-.running .state b::before,.run.running summary::after{border-radius:50%;background:var(--good)}
+article.waiting{border-color:var(--amber)}.session>b{font-size:.875rem}.session pre{margin-bottom:0}
+.state .yours{margin-left:.35rem;padding:.05rem .5rem .1rem;border:2px solid var(--text);border-radius:.2rem;font-weight:700}
+.running .state b:not(.yours)::before,.run.running summary::after{border-radius:50%;background:var(--good)}
 .stuck .state b::before,.run.failed summary::after{background:currentColor;
 clip-path:polygon(0 18%,18% 0,50% 32%,82% 0,100% 18%,68% 50%,100% 82%,82% 100%,50% 68%,18% 100%,0 82%,32% 50%)}
 .run.failed summary{font-weight:700}
+.state .yours::before{content:'❯';width:auto;height:auto;background:none}
 .switch{display:flex;gap:.5rem;align-items:center;border-color:#0000;padding-inline:.3rem}
 .switch::before{content:'';width:1.9rem;height:1.05rem;border:2px solid var(--control);border-radius:1rem;
 background:radial-gradient(circle at .5rem 50%,var(--control) .28rem,#0000 .31rem)}

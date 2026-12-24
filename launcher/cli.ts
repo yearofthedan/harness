@@ -401,7 +401,7 @@ try {
         port,
         workers: () => h.workers(),
         gateway: async () => [...await control.status(), watches.status()],
-        sessions: (change) => h.sessions(change),
+        peek: (change) => h.peek(change),
         transcript: (change, session) => h.transcript(change, session),
         activities: () => activities(home),
         reach: () => ({ hosts, grants, roles: modelRoles(workerSettings()) }),

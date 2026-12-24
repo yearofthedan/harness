@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { ShipRequest } from '../../domain/requests.ts';
 import { type RecordedTools, type RunRecord, type Ship, shipped, workerState } from '../../domain/run.ts';
+import { type SessionTail, sessionTail } from '../../domain/session.ts';
 import { oomKilledNote, stoppedNote } from '../wording.ts';
 import { load } from './load.ts';
 import type { Setup } from './setup.ts';
@@ -55,8 +56,23 @@ const withSessionTree = <T>(setup: Setup, id: string, work: (tree: string) => T)
 const sessionFiles = (setup: Setup, dir: string) =>
   setup.run('find', [dir, '-mindepth', '3', '-maxdepth', '3', '-name', '*.jsonl']).toString('utf8').split('\n').filter(Boolean);
 
-export const sessions = (setup: Setup, id: string): string[] =>
-  withSessionTree(setup, id, (dir) => sessionFiles(setup, dir).map((file) => file.slice(dir.length + 1)).sort());
+export type Peek = { files: string[]; tail?: SessionTail };
+
+// Prints the session files, a blank line, then the title line and latest messages of the one written last.
+const peekScript = `cd "$HOME/.omp/agent" 2>/dev/null || exit 0
+find sessions implement -mindepth 2 -maxdepth 2 -name '*.jsonl' 2>/dev/null
+newest=$(ls -t sessions/*/*.jsonl 2>/dev/null | head -n 1)
+[ -n "$newest" ] || exit 0
+echo
+head -n 1 "$newest"
+tail -c 400000 "$newest" | grep -a '"type":"message"' | tail -n 12`;
+
+export const peek = (setup: Setup, id: string): Peek => {
+  const { container } = load(setup, id);
+  if (setup.runtime.state(container) !== 'running') return { files: [] };
+  const [files = '', ...latest] = setup.runtime.output(container, ['sh', '-c', peekScript]).split('\n\n');
+  return { files: files.split('\n').filter(Boolean).sort(), tail: sessionTail(latest.join('\n')) };
+};
 
 export const transcript = (setup: Setup, id: string, session: string): Buffer =>
   withSessionTree(setup, id, (dir) => {
