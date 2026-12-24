@@ -65,7 +65,7 @@ newest=$(ls -t sessions/*/*.jsonl 2>/dev/null | head -n 1)
 [ -n "$newest" ] || exit 0
 echo
 head -n 1 "$newest"
-tail -c 400000 "$newest" | grep -a '"type":"message"' | tail -n 12`;
+tail -c 400000 "$newest" | grep -a '"type":"message"' | tail -n 40`;
 
 export const peek = (setup: Setup, id: string): Peek => {
   const { container } = load(setup, id);
