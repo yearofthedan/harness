@@ -34,11 +34,16 @@ const textOf = (value: unknown) => typeof value === 'string' && value.trim() ? v
 const items = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter((item) => typeof item === 'object' && item !== null) : [];
 
+const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+
+// omp's `ask` takes an HTML form; what it says without its tags reads as the question and its options.
+const formText = (html: unknown) =>
+  textOf(textOf(html)?.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => entities[name] ?? ''));
+
 // What a call is for: a question, the agents it starts, the intent omp records with it, or its plainest argument.
 const purpose = ({ intent, arguments: given = {} }: Part) => {
-  const asked = items(given.questions).flatMap((question) => textOf(question.question) ?? []);
   const started = items(given.tasks).flatMap((task) => textOf(task.name) ?? textOf(task.task) ?? []);
-  return textOf(asked.join(' ')) ?? textOf(started.join(', ')) ?? textOf(intent)
+  return formText(given.html) ?? textOf(started.join(', ')) ?? textOf(intent)
     ?? ['i', 'title', 'name', 'command', 'path', 'file_path', 'pattern', 'query', 'url', 'task'].map((key) => textOf(given[key])).find(Boolean);
 };
 

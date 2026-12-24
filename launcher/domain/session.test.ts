@@ -43,8 +43,8 @@ describe('sessionTail', () => {
       { name: 'bash', intent: 'Running the check', arguments: { command: 'cd /work; ./do check' } },
       { name: 'eval', arguments: { language: 'py', title: 'count tokens' } },
       { name: 'task', arguments: { tasks: [{ name: 'Block1', task: 'build it' }, { task: 'review it' }] } },
-      { name: 'ask', arguments: { questions: [{ question: 'Merge now?' }] } },
-    ))?.events, ['→ bash: Running the check', '→ eval: count tokens', '→ task: Block1, review it', '→ ask: Merge now?']);
+      { name: 'ask', intent: 'Asking', arguments: { html: '<form>\n<legend>Merge &amp; ship?</legend><label><input name="m" value="y"> Yes</label></form>' } },
+    ))?.events, ['→ bash: Running the check', '→ eval: count tokens', '→ task: Block1, review it', '→ ask: Merge & ship? Yes']);
     assert.equal(tail(calling({ name: 'bash', arguments: { command: 'x'.repeat(300) } }))?.events[0]?.length, 90);
   });
 
