@@ -1,7 +1,7 @@
 export type SessionTail = { title?: string; waiting: boolean; at: number; events: string[] };
 
 type Part = { type?: string; text?: string; name?: string; intent?: string; arguments?: Record<string, unknown> };
-type Message = { role?: string; content?: string | Part[]; stopReason?: string; errorMessage?: string };
+type Message = { role?: string; attribution?: string; content?: string | Part[]; stopReason?: string; errorMessage?: string };
 type Entry = { type?: string; title?: string; timestamp?: string; message?: Message };
 
 const shownEvents = 4;
@@ -56,36 +56,58 @@ const callLine = (call: Part): string[] => {
 };
 
 const lines = (message: Message): string[] => {
-  if (message.role !== 'user' && message.role !== 'assistant') return [];
+  if (message.role !== 'assistant' && (message.role !== 'user' || message.attribution === 'agent')) return [];
   const said = parts(message).flatMap((part) => part.type === 'text' && part.text?.trim() ? [part.text]
     : part.type === 'toolCall' ? callLine(part) : []);
   const shown = message.role === 'user' ? said.map((text) => `you: ${text}`) : said;
   return [...shown, ...(message.errorMessage ? [`error: ${message.errorMessage}`] : [])].map(short);
 };
 
-// omp's `ask` tool holds the turn open while it waits for an answer.
-const waitsForYou = (message: Message) => {
-  if (message.role !== 'assistant') return false;
-  const called = calls(message);
-  return called.length === 0 || called.some((call) => call.name === 'ask');
+type Turn = 'yours' | 'working' | 'exited';
+
+// Reads whose turn it is from `<pane_dead> <pane_title>`. omp titles its pane `π > label` on your turn and `π ! label` when blocked
+// on you, with a spinner there while it, a subagent or a background command works. Undefined when omp shows no state.
+export const turnOf = (pane: string): Turn | undefined => {
+  if (pane.startsWith('1')) return 'exited';
+  const mark = /^0 [^\s:]+ (\S)( |$)/.exec(pane)?.[1];
+  if (mark === undefined) return undefined;
+  return mark === '>' || mark === '!' ? 'yours' : 'working';
 };
 
-// The agent's last call is `wait`, so it is idle until a subagent or background command reports back.
-const idles = (messages: Message[]) =>
-  calls(messages.findLast(({ role }) => role !== 'toolResult') ?? {}).some((call) => call.name === 'wait');
+const ended = (message: Message) => message.role === 'assistant' && calls(message).length === 0;
 
-// Reads the end of an omp session file, skipping any line it cannot parse. Undefined when that holds no message.
-export const sessionTail = (text: string): SessionTail | undefined => {
+// What the session alone can tell: omp's `ask` tool holds the turn open while it waits for an answer.
+const seemsYours = (message: Message) => ended(message) || calls(message).some((call) => call.name === 'ask');
+
+const read = (text: string) => {
   const entries = text.split('\n').flatMap(parsed);
-  const messages = entries.flatMap(({ type, timestamp, message }) => type === 'message' && message ? [{ message, timestamp }] : []);
-  const last = messages.at(-1);
+  const messages = entries.flatMap(({ type, timestamp, message }) => type === 'message' && message ? [{ ...message, at: Date.parse(timestamp ?? '') }] : []);
+  return { title: entries.find((entry) => entry.type === 'title')?.title, messages, last: messages.at(-1) };
+};
+
+const callsLast = (messages: Message[], name: string) =>
+  calls(messages.findLast(({ role }) => role !== 'toolResult') ?? {}).some((call) => call.name === name);
+
+// The latest step of a subagent still at work. One that ended its turn or handed over its result with `yield` is not.
+const step = (subagent: string) => {
+  const { title = 'subagent', messages, last } = read(subagent);
+  if (last === undefined || ended(last) || callsLast(messages, 'yield')) return [];
+  const latest = messages.filter(({ role }) => role === 'assistant').flatMap(lines).at(-1) ?? 'starting';
+  return [{ line: cut(`… ${title} ${latest}`, callLength), at: last.at }];
+};
+
+// Reads the ends of an omp session file and of its subagents', skipping any line it cannot parse. Undefined when the session holds
+// no message.
+export const sessionTail = (text: string, turn?: Turn, subagents: string[] = []): SessionTail | undefined => {
+  const { title, messages, last } = read(text);
   if (last === undefined) return undefined;
-  const title = entries.find((entry) => entry.type === 'title')?.title;
+  const waiting = turn === undefined ? seemsYours(last) : turn !== 'working';
+  const steps = !waiting && (ended(last) || callsLast(messages, 'wait')) ? subagents.flatMap(step) : undefined;
+  const idle = steps?.length === 0 ? ['… waiting for a subagent or background command'] : (steps ?? []).map(({ line }) => line);
   return {
     ...(title ? { title: short(title) } : {}),
-    waiting: waitsForYou(last.message),
-    at: Date.parse(last.timestamp ?? ''),
-    events: [...messages.flatMap(({ message }) => lines(message)),
-      ...(idles(messages.map(({ message }) => message)) ? ['… waiting for a subagent or background command'] : [])].slice(-shownEvents),
+    waiting,
+    at: Math.max(last.at, ...(steps ?? []).map(({ at }) => at)),
+    events: [...messages.flatMap(lines), ...idle, ...(turn === 'exited' ? ['omp has exited'] : [])].slice(-shownEvents),
   };
 };

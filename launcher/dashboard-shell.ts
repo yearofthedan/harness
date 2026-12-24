@@ -43,7 +43,7 @@ aside h2{margin-bottom:.75rem}aside h2+*~h2{margin-top:2.25rem}dl{display:grid;a
 .state b{font-weight:inherit}.stuck .state b{padding:.05rem .5rem .1rem;border-radius:.2rem;background:var(--text);color:var(--card);font-weight:700}
 .state b::before,.run.running summary::after,.run.failed summary::after{content:'';display:inline-block;width:.65em;height:.65em}
 .state b::before{margin-right:.4em;background:linear-gradient(90deg,var(--muted) 35%,#0000 0 65%,var(--muted) 0)}.run summary::after{margin-left:.5em}
-article.waiting{border-color:var(--amber)}.session>b{font-size:.875rem}.session pre{margin-bottom:0}
+article.waiting{border-color:var(--amber)}.session b{font-size:.875rem}.session pre{margin-bottom:0}
 .state .yours{margin-left:.35rem;padding:.05rem .5rem .1rem;border:2px solid var(--text);border-radius:.2rem;font-weight:700}
 .running .state b:not(.yours)::before,.run.running summary::after{border-radius:50%;background:var(--good)}
 .stuck .state b::before,.run.failed summary::after{background:currentColor;
@@ -64,10 +64,10 @@ pre{margin:.5rem 0;padding:.75rem 1rem;border-left:5px solid var(--amber);backgr
 line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps{margin:.5rem 0;padding:0;list-style:none}`;
 
-// Reloads the page, but not under an open menu or a text selection, and keeps each run as the reader left it.
+// Reloads the page, but not under an open menu or a text selection, and keeps each run and session as the reader left it.
 export const script = (seconds: number) => `<script>
 const menu = () => document.querySelector('.menu[open]');
-for (const run of document.querySelectorAll('.run')) {
+for (const run of document.querySelectorAll('.run,.session')) {
   const kept = sessionStorage.getItem(run.id);
   if (kept) run.open = kept === 'open';
   run.querySelector('summary').addEventListener('click', () => sessionStorage.setItem(run.id, run.open ? 'closed' : 'open'));

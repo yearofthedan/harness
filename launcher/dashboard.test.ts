@@ -207,7 +207,7 @@ describe('dashboard', () => {
   it('shows the end of each session, escaped, and refreshes quickly while an agent works', async () => {
     const tails = { [running.id]: said(false, 'I will run it.', '$ bash echo "<b>"') };
     const body = String((await board([], [], [running], [], [], tails).ask('GET', '/')).body);
-    assert.match(body, /<b>Fix &#60;load&#62;<\/b> <small>3m ago<\/small><pre>I will run it\.\n\$ bash echo &#34;&#60;b&#62;/);
+    assert.match(body, /<b>Fix &#60;load&#62;<\/b> <small>3m ago<\/small><\/summary><pre>I will run it\.\n\$ bash echo &#34;&#60;b&#62;/);
     assert.doesNotMatch(body, /waiting for you/);
     assert.match(body, /http-equiv="refresh" content="3"/);
   });

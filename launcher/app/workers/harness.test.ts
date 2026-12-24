@@ -755,6 +755,7 @@ describe('workers', () => {
     write('2026_new.jsonl', 'Newer', 'on it', 2_000);
     write('2026_old.jsonl', 'Older', 'done', 1_000);
     write('2026_new/Helper.jsonl', 'Helper', 'helping', 3_000);
+    write('2026_new/Later.jsonl', 'Later', 'helping', Date.now() / 1000 + 5);
     const { files, tail } = h.peek('a');
     assert.deepEqual(files, ['sessions/--work--/2026_new.jsonl', 'sessions/--work--/2026_old.jsonl']);
     assert.equal(tail?.title, 'Newer');

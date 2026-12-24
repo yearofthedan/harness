@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sessionTail } from './session.ts';
+import { sessionTail, turnOf } from './session.ts';
 
 const at = '2026-12-24T03:41:40.910Z';
 const title = JSON.stringify({ type: 'title', v: 1, title: 'Fix the load test', pad: '   ' });
@@ -56,6 +56,28 @@ describe('sessionTail', () => {
     assert.deepEqual(tail(user, wait, result, done)?.events, ['you: fix the load test', 'It passes.']);
   });
 
+  const sub = (name: string, ...entries: string[]) => [JSON.stringify({ type: 'title', title: name }), ...entries].join('\n');
+  const notice = message({ role: 'user', attribution: 'agent', content: [{ type: 'text', text: '<system-notice>' }] });
+
+  it('trusts omp about whose turn it is over how the session looks', () => {
+    assert.equal(sessionTail(done, 'working')?.waiting, false);
+    assert.equal(sessionTail(running, 'yours')?.waiting, true);
+    assert.deepEqual(sessionTail(done, 'working')?.events, ['It passes.', '… waiting for a subagent or background command']);
+  });
+
+  it('shows the latest step of each subagent at work once the agent idles', () => {
+    const subagents = [sub('Block1', notice, running, result), sub('Block2', notice), sub('Done', notice, done),
+      sub('Yielded', calling({ name: 'yield' }), result)];
+    assert.deepEqual(sessionTail(done, 'working', subagents)?.events, ['It passes.', '… Block1 → bash: ./do check', '… Block2 starting']);
+    assert.deepEqual(sessionTail(running, 'working', subagents)?.events, ['I will run the check.', '→ bash: ./do check']);
+    assert.deepEqual(sessionTail(done, 'yours', subagents)?.events, ['It passes.']);
+  });
+
+  it('says when omp has exited, and leaves out messages omp wrote as you', () => {
+    assert.deepEqual(sessionTail([notice, running].join('\n'), 'exited'),
+      { waiting: true, at: Date.parse(at), events: ['I will run the check.', '→ bash: ./do check', 'omp has exited'] });
+  });
+
   it('skips a line cut in half and entries it does not know, and keeps only the latest events', () => {
     const cut = tail('ge","message":{"role":"us', JSON.stringify({ type: 'model_usage' }), 'null', user, running, result, done, user, done);
     assert.equal(cut?.events.length, 4);
@@ -71,5 +93,20 @@ describe('sessionTail', () => {
   it('finds nothing in a session without a message', () => {
     assert.equal(tail(title), undefined);
     assert.equal(sessionTail(''), undefined);
+  });
+});
+
+describe('turnOf', () => {
+  it('reads the state omp puts in its pane title, also where tmux cannot print its characters', () => {
+    assert.equal(turnOf('0 π > Fix: it'), 'yours');
+    assert.equal(turnOf('0 _ ! Fix it'), 'yours');
+    assert.equal(turnOf('0 π ⣠ Fix > it'), 'working');
+    assert.equal(turnOf('0 _ _ Fix it'), 'working');
+    assert.equal(turnOf('0 π : Fix it'), 'working');
+    assert.equal(turnOf('1 π ⣠ Fix it'), 'exited');
+  });
+
+  it('knows nothing from a title without a state', () => {
+    for (const pane of ['', '0 ', '0 π: Fix it', '0 3f2a1b9c', '0 π']) assert.equal(turnOf(pane), undefined, pane);
   });
 });
