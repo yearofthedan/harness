@@ -269,8 +269,8 @@ The folder's path names the worker each incident came from.
 - the hosts workers can reach through the proxy, from [`image/proxy/allow`](image/proxy/allow), the models the gateway
   allows them, and the models your worker settings pick.
 
-A request's number links to what `harness ship` printed for it. An agent is waiting for you when it
-has ended its turn or asked a question, and has no ship request still unanswered. The page reloads itself every 15 seconds, or every 3 while a
+A request's number links to what `harness ship` printed for it. An agent is waiting for you when omp
+shows it is your turn, with no subagent or background command still at work, and no ship request is unanswered. The page reloads itself every 15 seconds, or every 3 while a
 command runs or an agent works, and waits while a **more** menu is open or text is selected.
 
 An action runs the same `harness` command, and its output appears on the page. The page can't answer discard's

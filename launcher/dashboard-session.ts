@@ -12,9 +12,9 @@ const ago = (ms: number) => {
   return minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`;
 };
 
-export const sessionBlock = (tail: SessionTail | undefined, now: number): string => {
+export const sessionBlock = (id: string, tail: SessionTail | undefined, now: number): string => {
   if (tail === undefined) return '';
-  const when = Number.isNaN(tail.at) ? '' : `<small>${ago(now - tail.at)}</small>`;
-  return `<div class="session">${tail.title ? `<b>${escape(tail.title)}</b> ` : ''}${when}`
-    + `<pre>${tail.events.map(escape).join('\n')}</pre></div>`;
+  const when = Number.isNaN(tail.at) ? '' : ` <small>${ago(now - tail.at)}</small>`;
+  return `<details open id="session-${escape(id)}" class="session"><summary><b>${escape(tail.title ?? 'session')}</b>${when}</summary>`
+    + `<pre>${tail.events.map(escape).join('\n')}</pre></details>`;
 };

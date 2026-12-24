@@ -107,7 +107,7 @@ const card = (worker: Worker, view: HomeView) => {
     + `<div class="actions">${worker.oldImage || worker.oldSettings ? actionForm(worker, view.token, 'refresh') : ''}`
     + `${actionForm(worker, view.token, 'ship')}${menu(worker, view)}</div>`
     + `<div class="state"><b>${escape(worker.state)}</b>${waiting ? ' <b class="yours">waiting for you</b>' : ''}${stateNotes(worker)}</div>`
-    + `${sessionBlock(tail, view.now)}${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${ships}</article>`;
+    + `${sessionBlock(worker.id, tail, view.now)}${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${ships}</article>`;
 };
 
 const autoShipForm = ({ repo, on }: HomeView['autoShip'][number], token: string) =>

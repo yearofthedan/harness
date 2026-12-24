@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { ShipRequest } from '../../domain/requests.ts';
 import { type RecordedTools, type RunRecord, type Ship, shipped, workerState } from '../../domain/run.ts';
-import { type SessionTail, sessionTail } from '../../domain/session.ts';
+import { type SessionTail, sessionTail, turnOf } from '../../domain/session.ts';
 import { oomKilledNote, stoppedNote } from '../wording.ts';
 import { load } from './load.ts';
 import type { Setup } from './setup.ts';
@@ -58,20 +58,28 @@ const sessionFiles = (setup: Setup, dir: string) =>
 
 export type Peek = { files: string[]; tail?: SessionTail };
 
-// Prints the session files, a blank line, then the title line and latest messages of the one written last.
-const peekScript = `cd "$HOME/.omp/agent" 2>/dev/null || exit 0
+// Prints blocks parted by blank lines: omp's pane state and the session files, then the title line and latest messages of the
+// session written last, then those of each subagent it has run in the last half hour.
+const peekScript = `echo "omp $(tmux display-message -p -t omp '#{pane_dead} #{pane_title}' 2>/dev/null)"
+cd "$HOME/.omp/agent" 2>/dev/null || exit 0
 find sessions implement -mindepth 2 -maxdepth 2 -name '*.jsonl' 2>/dev/null
 newest=$(ls -t sessions/*/*.jsonl 2>/dev/null | head -n 1)
 [ -n "$newest" ] || exit 0
+latest() { tail -c 400000 "$1" | grep -a '"type":"message"' | tail -n "$2"; }
 echo
 head -n 1 "$newest"
-tail -c 400000 "$newest" | grep -a '"type":"message"' | tail -n 40`;
+latest "$newest" 40
+find "\${newest%.jsonl}" -maxdepth 1 -name '[!_]*.jsonl' -mmin -30 -exec ls -t {} + 2>/dev/null | head -n 5 | while IFS= read -r file; do
+  printf '\\n{"type":"title","title":"%s"}\\n' "$(basename "$file" .jsonl)"
+  latest "$file" 6
+done`;
 
 export const peek = (setup: Setup, id: string): Peek => {
   const { container } = load(setup, id);
   if (setup.runtime.state(container) !== 'running') return { files: [] };
-  const [files = '', ...latest] = setup.runtime.output(container, ['sh', '-c', peekScript]).split('\n\n');
-  return { files: files.split('\n').filter(Boolean).sort(), tail: sessionTail(latest.join('\n')) };
+  const [state = '', session = '', ...subagents] = setup.runtime.output(container, ['sh', '-c', peekScript]).split('\n\n');
+  const [pane = '', ...files] = state.split('\n');
+  return { files: files.sort(), tail: sessionTail(session, turnOf(pane.slice('omp '.length)), subagents) };
 };
 
 export const transcript = (setup: Setup, id: string, session: string): Buffer =>
