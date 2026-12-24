@@ -161,7 +161,7 @@ const postRoute = (setup: DashboardSetup, launch: (argv: string[]) => void, url:
   if (url.pathname === '/auto-ship') return setAutoShip(setup, form);
   if (url.pathname !== '/action') return page(404, 'not found');
   const argv = actionArgv(setup, form);
-  if (argv === undefined) return page(400, 'unknown action or change, or not a host name such as api.example.com');
+  if (argv === undefined) return page(400, 'unknown action or change, or a host that can\'t be allowed: give one public name such as api.example.com');
   launch(argv);
   return backHome();
 };

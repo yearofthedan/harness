@@ -123,7 +123,7 @@ harness gateway up                      # builds the images, starts the broker o
 The proxy image and the harness layer are tagged with a hash of the files they are built from, such as
 `harness-proxy:3f2a9c1e0b7d`, so the launcher knows which image its own code expects; a repo's worker image is tagged
 with the first 12 characters of its environment image's id and the harness layer's hash, such as
-`harness-worker-warp:8d01c2f4aa93-5be07a1c9e24`. `gateway up`, `start` and `dashboard` build an image that is missing
+`harness-worker-warp:8d01c2f4aa93-5be07a1c9e24`. `gateway up`, `start`, `allow` and `dashboard` build an image that is missing
 and replace a proxy or gateway container that runs an older image, or a gateway on another omp, and say what they did.
 The gateway runs on the default environment's worker image. Running workers are left alone: `harness list` and the
 dashboard mark one built on an older harness layer, and `refresh` moves it. They also mark a worker that lost a process
@@ -236,26 +236,37 @@ on the host.
 
 ## A worker's own hosts
 
-Every worker reaches the hosts in [`image/proxy/allow`](image/proxy/allow). `harness allow <change> <host>` lets one worker reach
-one more, over HTTPS on port 443, from its next connection on and without a restart. `harness disallow` takes it back, though a
-connection already open stays open, and the host goes with the change when it is done or discarded. A host is one full name: no
-wildcards, no addresses, and none of your own machine's names. Only the host side can allow one; an agent has no way to.
+Every worker reaches the hosts in [`image/proxy/allow`](image/proxy/allow). To let one worker reach another host, run
+`harness allow <change> <host>` or use its dashboard card. It applies from the worker's next connection, without a restart, and
+only to HTTPS on port 443. A host is one full public name: wildcards, IP addresses and names ending in `.internal`, `.local` or
+`.localhost` are refused. An agent can't allow a host itself.
 
-An allowed host can receive whatever the worker holds, its repo's history included, and what the agent reads there can steer it. A
-service that anyone can hold an account on, such as `api.github.com` or a storage host, hands both to strangers. The dashboard warns
-when a worker with hosts of its own is in a repo on the auto-ship list. The names in the refused list come from the agent, so read
-one before allowing it.
+The host stays allowed until the change is done or discarded, or until `harness disallow <change> <host>`, which leaves
+connections that are already open. The throwaway runner in which `ship` checks a change gets none of the worker's hosts, so a
+check that needs one fails there.
 
-The proxy is [Smokescreen](https://github.com/stripe/smokescreen), with a little Go in [`image/proxy`](image/proxy) that tells it who is
-asking and what they may reach. Its tests run when its image is built. It tells workers apart by their address on the `harness` network and reads each one's hosts from `~/.harness/reach/hosts/`. It
-dials public addresses only, so a name that points at your machine or network fails even when allowed, and holds at most 128
-connections for each worker. In `~/.harness/reach/log/`, `<container>.opened.jsonl` records the allowed hosts a worker asked
-for, at most once a minute for each, and `<container>.closed.jsonl` the bytes each finished connection sent and received. Both stay when
-the worker goes. Workers can reach each other, so this is no wall between two that cooperate. The throwaway runner in which `ship` checks a change gets none of
-the worker's hosts, so a check that needs one fails there.
+**Before you allow a host,** consider what it can receive and send. It can receive whatever the worker holds, its repo's history
+included, and what the agent reads there can steer it. On a service where anyone can have an account, such as `api.github.com` or a
+storage host, a stranger can do both. The dashboard warns when a worker with hosts of its own is in a repo on the auto-ship list.
+Workers can also reach each other, so one worker can use another's hosts if both cooperate.
 
-The dashboard lists the hosts the proxy refused each worker in the last day, with a button that allows them. omp tries some hosts of
-its own when it starts and works without them.
+A card lists the latest hosts the proxy refused its worker in the last day, up to 20, each with a button that allows it. The agent
+chooses which hosts it asks for, so read a name before you allow it. omp tries some hosts of its own when it starts, and works
+without them.
+
+The proxy is [Smokescreen](https://github.com/stripe/smokescreen), Stripe's proxy for outgoing traffic. The Go code in
+[`image/proxy`](image/proxy) tells it which worker is asking, by the worker's address on the `harness` network, and which hosts that
+worker may reach, from `~/.harness/reach/hosts/`. The proxy connects only to public addresses, so an allowed name that points at your
+machine or network still fails. Each worker can hold at most 128 connections.
+
+The proxy logs to `~/.harness/reach/log/`:
+
+- `<container>.opened.jsonl`: the allowed hosts the worker asked for, each at most once a minute;
+- `<container>.closed.jsonl`: the bytes each finished connection sent and received;
+- `<container>.refused.jsonl`: the hosts it was refused, each at most once a minute. It is removed with the worker; the others stay.
+
+A log that reaches 1 MB moves to `<name>.1`, replacing the one before it, so a worker that makes enough connections can push out its
+own older entries.
 
 ## The shared folder
 

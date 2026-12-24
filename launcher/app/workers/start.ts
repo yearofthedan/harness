@@ -49,6 +49,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
       if (admitted) tokens.revoke(container);
       runtime.removeRelays(id);
       runtime.remove(container);
+      setup.reach.forget(container);
       runs.remove(changeId);
       throw error;
     }

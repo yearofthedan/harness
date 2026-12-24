@@ -1,0 +1,25 @@
+#!/bin/sh
+# help: Run a built proxy image between two containers: try-proxy <image>.
+set -eu
+docker network create --internal harness >/dev/null
+dir=$(mktemp -d)
+mkdir -p "$dir/hosts/harness-try-a" "$dir/log"
+touch "$dir/hosts/harness-try-a/example.com"
+trap 'docker rm -f harness-try-proxy >/dev/null; docker network rm harness >/dev/null; rm -rf "$dir"' EXIT
+docker run -d --name harness-try-proxy --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 256m \
+  -v "$dir/hosts:/reach:ro" -v "$dir/log:/log" "$1" >/dev/null
+docker network connect harness harness-try-proxy
+sleep 1
+
+expect() {
+  got=$(docker run --rm --name "harness-try-$1" --network harness --cap-drop ALL "${CURL_IMAGE:-curlimages/curl}" \
+    -s -m 20 -o /dev/null -w '%{http_connect}' -x http://harness-try-proxy:8888 "https://$2" || true)
+  echo "$1 asks for $2: $got"
+  [ "$got" = "$3" ] || { docker logs harness-try-proxy; exit 1; }
+}
+expect a example.com 200
+expect b example.com 403
+expect a registry.npmjs.org 200
+expect b registry.npmjs.org 200
+expect a example.org 403
+grep -q '"host":"example.com"' "$dir/log/harness-try-b.refused.jsonl"

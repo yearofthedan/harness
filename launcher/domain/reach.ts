@@ -5,13 +5,21 @@ const shownHosts = 20;
 
 const hostPattern = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-// Reads one host name, also from a pasted URL. Names under `.internal` are how a container runtime names your machine, so no worker
-// may be allowed one.
 export const hostName = (text: string): string => {
   const host = text.trim().toLowerCase().replace(/^https:\/\//, '').replace(/[/?#].*$/, '').replace(/:443$/, '').replace(/\.$/, '');
-  if (!hostPattern.test(host)) throw new Error(`${text} is not a host name: write one such as api.example.com, without wildcards`);
+  if (!hostPattern.test(host)) throw new Error(`"${text}" is not a host name: write one such as api.example.com, without a wildcard or a port`);
   if (/\.(internal|local|localhost)$/.test(host)) throw new Error(`${host} names a machine on your own network, which workers can't be allowed to reach`);
   return host;
+};
+
+export const nameableContainer = (container: string) => container.split('.').every((label) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/.test(label));
+
+const allowable = (host: string) => {
+  try {
+    return hostName(host) === host;
+  } catch {
+    return false;
+  }
 };
 
 const refusal = (line: string): Refusal[] => {
@@ -23,9 +31,8 @@ const refusal = (line: string): Refusal[] => {
   }
 };
 
-// The latest hosts the proxy's log says it refused a worker in the last day, without those it has been allowed since.
 export const refusedHosts = (log: string, allowed: string[], now: number): string[] => {
   const hosts = log.split('\n').flatMap(refusal).filter(({ at }) => now - at < recentMs)
     .sort((a, b) => b.at - a.at).map(({ host }) => host);
-  return [...new Set(hosts)].filter((host) => !allowed.includes(host)).slice(0, shownHosts);
+  return [...new Set(hosts)].filter((host) => !allowed.includes(host) && allowable(host)).slice(0, shownHosts);
 };

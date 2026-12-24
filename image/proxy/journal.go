@@ -11,7 +11,6 @@ import (
 
 const relogAfter = time.Minute
 
-// journal writes each worker's files. A full file moves to <file>.1, so each takes at most twice `most` bytes.
 type journal struct {
 	dir  string
 	most int64
@@ -31,7 +30,6 @@ type entry struct {
 	Received *uint64 `json:"received,omitempty"`
 }
 
-// asked records a host once a minute at most, however often a worker asks for it.
 func (j *journal) asked(worker, kind, host string) {
 	if worker == "" {
 		return

@@ -14,15 +14,11 @@ import (
 	"github.com/stripe/smokescreen/pkg/smokescreen"
 )
 
-// Smokescreen would send everything through a proxy that the environment names.
 func TestMain(m *testing.M) {
-	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
-		os.Unsetenv(name)
-	}
+	os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	os.Exit(m.Run())
 }
 
-// names stands in for DNS: every name has the one address, and 443 is the port the test's upstream listens on.
 type names struct {
 	address string
 	port    int
@@ -50,11 +46,8 @@ func listen(t *testing.T) net.Listener {
 	return listener
 }
 
-// start runs a proxy that takes every caller for `worker`, before an upstream that echoes. Names resolve to `address`, and only
-// a loopback one reaches the upstream.
 func start(t *testing.T, worker, address string) machine {
 	upstream := listen(t)
-	// Not t.TempDir, whose removal fails when a connection that closes late is still being logged.
 	dir, err := os.MkdirTemp("", "harness-proxy-")
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +74,7 @@ func start(t *testing.T, worker, address string) machine {
 		_, loopback, _ := net.ParseCIDR("127.0.0.0/8")
 		config.AllowRanges = []smokescreen.RuleRange{{Net: *loopback}}
 	}
-	go smokescreen.StartWithConfig(config, nil)
+	go serve(config)
 	return m
 }
 
@@ -94,7 +87,6 @@ func (m machine) dial() net.Conn {
 	return conn
 }
 
-// ask sends a request, then "ping" once a tunnel opens, and returns all that comes back.
 func (m machine) ask(request string) string {
 	conn := m.dial()
 	defer conn.Close()
@@ -217,7 +209,6 @@ func TestOneAddressHoldsAtMost128Connections(t *testing.T) {
 		conn.Close()
 	}
 	time.Sleep(200 * time.Millisecond)
-	// Tunnels are taken out of the server's hands, so check that they count and are given back too.
 	for range connectionsEach + 10 {
 		m.opens("registry.npmjs.org:443")
 	}
@@ -236,5 +227,46 @@ func TestAJournalRecordsAHostAgainAfterAMinuteAndStartsANewFileWhenFull(t *testi
 	want := `{"at":1120000,"host":"one.com"}` + "\n" + `{"at":1180000,"host":"one.com"}` + "\n"
 	if got := read("a.refused.jsonl"); got != want || strings.Count(read("a.refused.jsonl.1"), "\n") != 2 {
 		t.Errorf("%q, then %q", read("a.refused.jsonl.1"), got)
+	}
+}
+
+func TestAWorkerIsKnownByDockersNameForItsAddress(t *testing.T) {
+	for name, want := range map[string]string{"harness-warp-a.harness.": "harness-warp-a", "harness-my.repo-a.harness": "harness-my.repo-a",
+		"harness-proxy-a.other.": "", "a.harness.": "", "harness-../x.harness.": "", "harness-a.harness.evil.com.": ""} {
+		if got := workerNamed([]string{name}); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestACommentInTheAllowFileAllowsNothing(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "allow")
+	os.WriteFile(file, []byte("# off for now: api.github.com\n\n  registry.npmjs.org \n"), 0o644)
+	if got := lines(file); len(got) != 1 || got[0] != "registry.npmjs.org" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestOversizedNamesAndHeadersAreRefusedAndNotRemembered(t *testing.T) {
+	m := start(t, "harness-warp-a", "127.0.0.1")
+	m.refuses("a name of 254", m.tunnel(strings.Repeat("a.", 126)+"aa:443"))
+	if answer := m.tunnel("registry.npmjs.org:443", "X-Long: "+strings.Repeat("a", 30_000)); strings.Contains(answer, " 200 ") || len(m.dialled) > 0 {
+		t.Errorf("a long header: %q", answer)
+	}
+	if refused := m.logged("harness-warp-a.refused.jsonl"); refused != "" {
+		t.Errorf("logged %d bytes", len(refused))
+	}
+}
+
+func TestATunnelCarriesFarMoreThanAHeaderMay(t *testing.T) {
+	m := start(t, "harness-warp-a", "127.0.0.1")
+	conn := m.dial()
+	defer conn.Close()
+	fmt.Fprint(conn, "CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\n\r\n")
+	conn.Read(make([]byte, 4096))
+	const size = 5 << 20
+	go conn.Write(make([]byte, size))
+	if n, err := io.CopyN(io.Discard, conn, size); err != nil {
+		t.Errorf("%d bytes, then %v", n, err)
 	}
 }

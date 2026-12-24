@@ -26,7 +26,8 @@ describe('ensureProxy', () => {
     const { calls, runtime } = machine('sha256:old');
     runtime.ensureProxy('harness-proxy', { hosts: '/reach/hosts', log: '/reach/log' });
     assert.ok(calls.includes('rm -f harness-proxy'));
-    assert.ok(calls.some((call) => call.startsWith('run -d --name harness-proxy') && call.includes('-v /reach/hosts:/reach:ro -v /reach/log:/log ')));
+    const run = calls.find((call) => call.startsWith('run -d --name harness-proxy ')) ?? '';
+    for (const part of ['--cap-drop ALL', '--user ', '--memory 256m', '--log-opt max-size=10m', '-v /reach/hosts:/reach:ro -v /reach/log:/log ']) assert.ok(run.includes(part), part);
   });
 });
 

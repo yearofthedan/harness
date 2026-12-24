@@ -16,7 +16,7 @@ const roleList = (roles: Reach['roles']) => {
 export const reachPanel = ({ hosts, grants, roles }: Reach) =>
   '<details id="reach" class="run"><summary>hosts and models</summary>'
   + `<h4>hosts every worker can reach</h4>${codes(hostNames(hosts)) || '<small>none</small>'}`
-  + '<br><small>through the proxy, which refuses every other host you have not allowed on a worker\'s card. Workers also reach the model gateway and each other. '
+  + '<br><small>through the proxy, which refuses any other host unless you allow it for one worker. Workers also reach the model gateway and each other. '
   + 'Image builds are not limited.</small>'
   + `<h4>models the gateway allows</h4>${codes(grants) || '<small>none</small>'}`
   + '<br><small>fixed when a worker starts</small>'

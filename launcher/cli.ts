@@ -54,7 +54,7 @@ const usage = `usage: harness <command> [arguments] [options]
   watch                                       ship workers' requests for the repos in ~/.harness/auto-ship, in the
                                               foreground; gateway up runs it in the background
   allow <repo>/<change> <host>                let that worker, and no other, reach a host over HTTPS until its change ends
-  disallow <repo>/<change> <host>
+  disallow <repo>/<change> <host>            take that host back; a connection already open stays open
   discard <repo>/<change> [--yes]             drop a change: its worker, token and record; asks first if work would be lost
   dashboard [--port <port>]                   a page on 127.0.0.1 showing each change, with its actions
 
