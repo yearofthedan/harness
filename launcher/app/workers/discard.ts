@@ -23,6 +23,7 @@ export const discard = (setup: Setup, id: string, options: { yes?: boolean } = {
     return;
   }
   setup.tokens.revoke(container);
+  setup.reach.set(container, []);
   runtime.removeRelays(`${record.repo}/${record.change}`);
   if (runtime.state(container) !== undefined) runtime.remove(container);
   setup.runs.remove(changeId);

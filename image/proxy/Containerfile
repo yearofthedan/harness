@@ -1,8 +1,9 @@
-FROM alpine:3.25
+FROM node:26-alpine
 
-RUN apk add --no-cache socat tinyproxy
-COPY image/proxy/tinyproxy.conf /etc/tinyproxy/tinyproxy.conf
-COPY image/proxy/allow /etc/tinyproxy/allow
+# socat serves the port relays, which run on this image too.
+RUN apk add --no-cache socat
+COPY image/proxy/proxy.ts image/proxy/allow /proxy/
 
+USER node
 EXPOSE 8888
-CMD ["tinyproxy", "-d", "-c", "/etc/tinyproxy/tinyproxy.conf"]
+CMD ["node", "/proxy/proxy.ts"]

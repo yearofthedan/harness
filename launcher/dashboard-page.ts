@@ -3,9 +3,10 @@ import type { Peek, Worker } from './app/workers/harness.ts';
 import type { LessonInbox } from './domain/lessons.ts';
 import { lessonsPanel } from './dashboard-lessons.ts';
 import { type Reach, reachPanel } from './dashboard-reach.ts';
+import { reachBlock, reachMenu } from './dashboard-hosts.ts';
 import { runList, type RunView } from './dashboard-runs.ts';
 import { sessionBlock, waitsForYou } from './dashboard-session.ts';
-import { escape, head, script } from './dashboard-shell.ts';
+import { escape, head, hiddenToken, script } from './dashboard-shell.ts';
 import { shipped } from './domain/run.ts';
 import type { ShipRequest } from './domain/requests.ts';
 
@@ -25,8 +26,6 @@ export type HomeView = {
 
 const shownRequests = 5;
 const shownLines = 8;
-
-const hiddenToken = (token: string) => `<input type="hidden" name="token" value="${token}">`;
 
 const shortTools = (worker: Worker) => {
   const { omp, bun, ponytail, snippets, harness } = worker.tools;
@@ -91,6 +90,7 @@ const menu = (worker: Worker, { token, actions, peek, requestOutput }: HomeView)
   const age = worker.age === undefined ? '' : `up ${escape(worker.age)}, `;
   return `<details class="menu" name="menu"><summary aria-label="more about ${escape(worker.id)}">more</summary><div>`
     + actions.map(({ name, branch }) => actionForm(worker, token, name, branch ? branchField : '')).join('')
+    + menuPart('hosts only this worker can reach', reachMenu(worker, token))
     + menuPart('open it in a terminal', `<code>harness attach ${escape(worker.id)}</code>`)
     + menuPart('transcripts', transcriptLinks(worker, peek(worker.id).files))
     + menuPart('earlier requests', requestLines(worker, earlier, requestOutput))
@@ -107,7 +107,7 @@ const card = (worker: Worker, view: HomeView) => {
     + `<div class="actions">${worker.oldImage || worker.oldSettings ? actionForm(worker, view.token, 'refresh') : ''}`
     + `${actionForm(worker, view.token, 'ship')}${menu(worker, view)}</div>`
     + `<div class="state"><b>${escape(worker.state)}</b>${waiting ? ' <b class="yours">waiting for you</b>' : ''}${stateNotes(worker)}</div>`
-    + `${sessionBlock(worker.id, tail, view.now)}${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${ships}</article>`;
+    + `${sessionBlock(worker.id, tail, view.now)}${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${reachBlock(worker, view.token)}${ships}</article>`;
 };
 
 const autoShipForm = ({ repo, on }: HomeView['autoShip'][number], token: string) =>

@@ -8,9 +8,9 @@ import type { Worker } from './app/workers/harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' };
 const ship = { at: '2026-12-17T09:21:40Z', head: 'h', target: 'main', main: 'm', result: 'shipped' as const, commit: 'e81f03a9' };
-const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oldSettings: false, oomKilled: true, links: ['http://127.0.0.1:4173'] };
-const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [] };
-const stuck: Worker = { id: 'warp/brave-yak', repo: 'warp', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], requests: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [] };
+const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oldSettings: false, oomKilled: true, links: ['http://127.0.0.1:4173'], hosts: [], refused: [] };
+const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [], hosts: [], refused: [] };
+const stuck: Worker = { id: 'warp/brave-yak', repo: 'warp', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], requests: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [], hosts: [], refused: [] };
 
 const shipping: Worker = { ...running, id: 'snippets/calm-heron', repo: 'snippets', ships: [], requests: [
   { n: 4, sent: 0, done: false },
@@ -21,7 +21,7 @@ const shipping: Worker = { ...running, id: 'snippets/calm-heron', repo: 'snippet
 
 const outputs: Record<string, string> = { 'snippets/calm-heron#4': 'running ./do check\n<lint>', 'snippets/calm-heron#3': 'check failed\n' };
 
-const reach = { hosts: '# npm\n^registry\\.npmjs\\.org$\n^.+\\.example\\.com$\n', grants: ['anthropic/*'], roles: { default: 'anthropic/a:high' } };
+const reach = { hosts: '# npm\nregistry.npmjs.org\n', grants: ['anthropic/*'], roles: { default: 'anthropic/a:high' } };
 
 const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp'], lessons: LessonInbox[] = [], tails: Record<string, SessionTail> = {}) => {
   const spawned: string[][] = [];
@@ -224,16 +224,36 @@ describe('dashboard', () => {
     assert.doesNotMatch(body, /waiting for you/);
   });
 
+  it('shows the hosts a worker is allowed and those it was refused, each with its button, and takes a new one under more', async () => {
+    const body = String((await board([], [], [{ ...running, hosts: ['api.example.com'], refused: ['<b>.com', 'cdn.example.com'] }]).ask('GET', '/')).body);
+    assert.match(body, /also reaches <code>api\.example\.com<\/code>/);
+    assert.match(body, /2 hosts refused, last <code>&#60;b&#62;\.com<\/code>/);
+    assert.match(body, /value="allow"><input type="hidden" name="host" value="cdn\.example\.com">/);
+    assert.match(body, /value="disallow"><input type="hidden" name="host" value="api\.example\.com">/);
+    assert.match(body, /<input name="host" required/);
+    assert.doesNotMatch(String((await board().ask('GET', '/')).body), /hosts? refused|also reaches/);
+  });
+
+  it('allows and disallows a host for one change, and nothing that is not a host name', async () => {
+    const { ask, spawned } = board();
+    const post = (action: string, host: string, change = running.id) =>
+      ask('POST', '/action', { body: form({ token: 'secret', action, change, host }) });
+    assert.equal((await post('allow', 'https://api.example.com/')).status, 303);
+    assert.equal((await post('disallow', 'api.example.com')).status, 303);
+    for (const host of ['--yes', '', '*.com', 'host.docker.internal']) assert.equal((await post('allow', host)).status, 400);
+    assert.equal((await post('allow', 'api.example.com', 'warp/nope')).status, 400);
+    assert.deepEqual(spawned, [['allow', running.id, 'api.example.com'], ['disallow', running.id, 'api.example.com']]);
+  });
+
   it('says when a worker runs on old settings', async () => {
     const body = String((await board([], [], [{ ...stopped, oldSettings: true }]).ask('GET', '/')).body);
     assert.match(body, /old settings: refresh applies yours/);
   });
 
-  it('lists the hosts and models workers can reach, showing a host pattern it cannot simplify as written', async () => {
+  it('lists the hosts and models workers can reach', async () => {
     const body = String((await board().ask('GET', '/')).body);
     const panel = body.slice(body.indexOf('hosts and models'));
     assert.match(panel, /<code>registry\.npmjs\.org<\/code>/);
-    assert.match(panel, /<code>\^\.\+\\\.example\\\.com\$<\/code>/);
     assert.doesNotMatch(panel, /# npm/);
     assert.match(panel, /<code>anthropic\/\*<\/code>/);
     assert.match(panel, /default<\/dt><dd><code>anthropic\/a:high/);

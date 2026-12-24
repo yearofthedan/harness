@@ -11,6 +11,7 @@ import { watcherHost } from './adapters/processes/watcher-host.ts';
 import { workerTokensFile } from './adapters/files/worker-tokens.ts';
 import { hostGit } from './adapters/git/git.ts';
 import { runFiles } from './adapters/files/runs.ts';
+import { reachFiles } from './adapters/files/reach.ts';
 import { scratchFolders } from './adapters/files/scratch.ts';
 import { harness, type Identity, type Plugin } from './app/workers/harness.ts';
 import { missingIdentityFix } from './app/wording.ts';
@@ -52,6 +53,8 @@ const usage = `usage: harness <command> [arguments] [options]
                                               the branch; the worker keeps running
   watch                                       ship workers' requests for the repos in ~/.harness/auto-ship, in the
                                               foreground; gateway up runs it in the background
+  allow <repo>/<change> <host>                let that worker, and no other, reach a host over HTTPS until its change ends
+  disallow <repo>/<change> <host>
   discard <repo>/<change> [--yes]             drop a change: its worker, token and record; asks first if work would be lost
   dashboard [--port <port>]                   a page on 127.0.0.1 showing each change, with its actions
 
@@ -83,11 +86,11 @@ if (values.help || positionals[0] === 'help') {
   console.log(usage);
   process.exit(0);
 }
-const [command, id = ''] = positionals;
+const [command, id = '', host = ''] = positionals;
 
 process.env.COPYFILE_DISABLE = '1';
 const home = process.env.HARNESS_HOME ?? join(homedir(), '.harness');
-const recorded = ['start', 'refresh', 'discard', 'ship', 'upgrade'].includes(command ?? '')
+const recorded = ['start', 'refresh', 'discard', 'ship', 'allow', 'disallow', 'upgrade'].includes(command ?? '')
   || (command === 'gateway' && id !== 'status');
 const activity = recorded ? record(home, process.argv.slice(2)) : undefined;
 const say = (line: string) => {
@@ -188,7 +191,10 @@ const hostIdentity = (): Identity | undefined => {
 
 const grants: string[] = JSON.parse(readFileSync(join(root, 'gateway', 'models.json'), 'utf8'));
 
+const reach = reachFiles(home);
+
 const h = harness({
+  reach,
   run,
   tools,
   archive,
@@ -216,6 +222,7 @@ const control = gatewayControl({
   hostName: process.env.HARNESS_HOST ?? 'host.lima.internal',
   worker: workerImage,
   proxy: proxyImage,
+  reach,
   context: root,
   say,
 });
@@ -276,7 +283,7 @@ const probes: Probes = {
   },
   proxy: () => {
     try {
-      docker(commands).ensureProxy(proxyImage.ref);
+      docker(commands).ensureProxy(proxyImage.ref, reach.folder());
       return undefined;
     } catch (error) {
       return `harness-proxy did not start: ${error instanceof Error ? error.message : error}`;
@@ -286,7 +293,7 @@ const probes: Probes = {
     workerImage.ref, 'node', '--input-type=module', '-e', probeScript])),
 };
 
-const needsDocker = ['start', 'refresh', 'attach', 'list', 'discard', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
+const needsDocker = ['start', 'allow', 'disallow', 'refresh', 'attach', 'list', 'discard', 'ship', 'gateway', 'dashboard', 'upgrade', 'catch-up'];
 const problem = needsDocker.includes(command ?? '') ? dockerProblem(run) : undefined;
 
 try {
@@ -328,6 +335,13 @@ try {
       break;
     case 'discard':
       h.discard(id, { yes: values.yes });
+      break;
+    case 'allow':
+      docker(commands).ensureImage(proxyImage, root);
+      h.allow(id, host);
+      break;
+    case 'disallow':
+      h.disallow(id, host);
       break;
     case 'gateway':
       if (id === 'up') {

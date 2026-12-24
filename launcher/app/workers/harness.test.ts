@@ -7,6 +7,8 @@ import { describe, it } from 'node:test';
 import { workerTokensFile } from '../../adapters/files/worker-tokens.ts';
 import { hostGit } from '../../adapters/git/git.ts';
 import { runFiles } from '../../adapters/files/runs.ts';
+import { reachFiles } from '../../adapters/files/reach.ts';
+import type { Refusal } from '../../domain/reach.ts';
 import { scratchFolders } from '../../adapters/files/scratch.ts';
 import { harness, type Identity } from './harness.ts';
 import type { Command } from '../../ports/environment.ts';
@@ -44,6 +46,7 @@ type LocalRuntime = Runtime & {
   containers: Map<string, string>; mounts: Map<string, string[]>; installs: string[][]; sessions: string[][]; gateway: string;
   image: string; killed: Set<string>; stopped: Set<string>; attached: string[]; images: Map<string, string>;
   relays: Map<string, Forward[]>; ran: string[][]; taken: Set<number>;
+  refusals: Refusal[];
 };
 
 const omp = { report: '' };
@@ -100,6 +103,10 @@ const localRuntime = (root: string): LocalRuntime => {
     sessions,
     gateway: 'running',
     ensureProxy: () => 'kept' as const,
+    proxyLog() {
+      return this.refusals.map((refusal) => JSON.stringify(refusal)).join('\n');
+    },
+    refusals: [],
     startGateway() {},
     state(container) {
       return container === 'harness-gateway' ? this.gateway : containers.has(container) ? state(container) : undefined;
@@ -213,6 +220,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
     git: hostGit(commands, home),
     tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
     runs: runFiles(home),
+    reach: reachFiles(home),
     scratch: scratchFolders,
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
     workerImage: 'worker',
@@ -404,6 +412,40 @@ describe('refresh', () => {
     git(upstream, 'push', '--quiet', remote, 'main');
     h.refresh('repo/a');
     assert.equal(git(join(home, 'mirrors', 'repo.git'), 'rev-parse', 'main'), git(upstream, 'rev-parse', 'HEAD'));
+  });
+});
+
+describe('allow and disallow', () => {
+  it('lets one worker reach a host, which the proxy reads from a file named after its container', () => {
+    const { h, remote, home, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    h.start({ repo: 'repo' }, { from: remote, name: 'b' });
+    runtime.refusals.push({ at: 1, worker: 'harness-repo-a', host: 'api.example.com' }, { at: 2, worker: 'harness-repo-a', host: 'other.com' });
+    assert.deepEqual(h.workers().map(({ hosts, refused }) => [hosts, refused]), [[[], ['other.com', 'api.example.com']], [[], []]]);
+    h.allow('a', 'https://api.example.com/v1');
+    h.allow('a', 'api.example.com');
+    assert.equal(readFileSync(join(home, 'reach/harness-repo-a'), 'utf8'), 'api.example.com\n');
+    assert.deepEqual(h.workers().map(({ hosts, refused }) => [hosts, refused]), [[['api.example.com'], ['other.com']], [[], []]]);
+    h.disallow('a', 'api.example.com');
+    assert.equal(existsSync(join(home, 'reach/harness-repo-a')), false);
+    assert.throws(() => h.disallow('a', 'api.example.com'), /was not allowed api\.example\.com/);
+  });
+
+  it('refuses an unknown change and anything but a host name', () => {
+    const { h, remote } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.throws(() => h.allow('b', 'api.example.com'), /no change called b/);
+    assert.throws(() => h.allow('a', '*.example.com'), /is not a host name/);
+  });
+
+  it('forgets the hosts with the worker, whether it is discarded or done', () => {
+    const { h, remote, home } = machine();
+    for (const end of [h.discard, h.retire]) {
+      h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+      h.allow('a', 'api.example.com');
+      end('repo/a');
+      assert.equal(existsSync(join(home, 'reach/harness-repo-a')), false);
+    }
   });
 });
 

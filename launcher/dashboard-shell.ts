@@ -1,6 +1,8 @@
 export const escape = (value: string) =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
+export const hiddenToken = (token: string) => `<input type="hidden" name="token" value="${escape(token)}">`;
+
 const style = `:root{color-scheme:light dark;--amber:#ffb52e;--ink:#17191d;--page:light-dark(#f7f6f3,#212429);
 --card:light-dark(#fff,#2b2f36);--text:light-dark(#17191d,#eceef1);--muted:light-dark(#595959,#b0b0b0);--line:light-dark(#bbb,#666);--control:light-dark(#757575,#999);
 --link:light-dark(#855300,#ffc65c);--alert:#ff6b5e;--good:light-dark(#0b6bb5,#6cb8f5);--bad:light-dark(#b3261e,#ff8a80);
@@ -50,6 +52,7 @@ article.waiting{border-color:var(--amber)}.session b{font-size:.875rem}.session 
 clip-path:polygon(0 18%,18% 0,50% 32%,82% 0,100% 18%,68% 50%,100% 82%,82% 100%,50% 68%,18% 100%,0 82%,32% 50%)}
 .run.failed summary{font-weight:700}
 .state .yours::before{content:'❯';width:auto;height:auto;background:none}
+.hosts{margin:.3rem 0 0;padding:0;list-style:none;font-size:.8125rem}.hosts form{display:flex;gap:.5rem;align-items:center;justify-content:space-between;margin:0 0 .3rem;white-space:normal}
 .switch{display:flex;gap:.5rem;align-items:center;border-color:#0000;padding-inline:.3rem}
 .switch::before{content:'';width:1.9rem;height:1.05rem;border:2px solid var(--control);border-radius:1rem;
 background:radial-gradient(circle at .5rem 50%,var(--control) .28rem,#0000 .31rem)}
@@ -64,10 +67,10 @@ pre{margin:.5rem 0;padding:.75rem 1rem;border-left:5px solid var(--amber);backgr
 line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps{margin:.5rem 0;padding:0;list-style:none}`;
 
-// Reloads the page, but not under an open menu or a text selection, and keeps each run and session as the reader left it.
+// Reloads the page, but not under an open menu or a text selection, and keeps each block that folds as the reader left it.
 export const script = (seconds: number) => `<script>
 const menu = () => document.querySelector('.menu[open]');
-for (const run of document.querySelectorAll('.run,.session')) {
+for (const run of document.querySelectorAll('.run,.session,.refused')) {
   const kept = sessionStorage.getItem(run.id);
   if (kept) run.open = kept === 'open';
   run.querySelector('summary').addEventListener('click', () => sessionStorage.setItem(run.id, run.open ? 'closed' : 'open'));

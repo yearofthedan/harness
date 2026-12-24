@@ -26,6 +26,9 @@ project:
             lessons:
               description: 'An inbox of incidents waiting to be assessed into lessons'
               files: lessons.ts
+            reach:
+              description: 'A host name a worker may be allowed to reach, and the hosts the proxy refused it'
+              files: reach.ts
             requests:
               description: "A worker's ship requests, the host's answer to each, and whether a request says the worker is done with its change"
               files: requests.ts
@@ -62,6 +65,9 @@ project:
             process:
               description: 'Running a host command, and recording the pid of a process left running in the background'
               files: process.ts
+            reach:
+              description: 'The hosts each worker may reach beyond those every worker may'
+              files: reach.ts
             runs:
               description: "Each run's record and ship log, its ship requests, their answers and output logs, its bundles, its ship lock, and when the watcher last saw it"
               files: runs.ts
@@ -91,7 +97,7 @@ project:
               dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:path']
               test: { modules: { tests: { dependencies: [processes] } } }
             files:
-              description: "What the harness keeps on the host's disk: run records and ship logs, ship requests and their answers, the ship lock, worker tokens, the command log, the auto-ship list, scratch folders and lesson inboxes"
+              description: "What the harness keeps on the host's disk: run records and ship logs, ship requests and their answers, the ship lock, worker tokens, the command log, the auto-ship list, scratch folders, lesson inboxes and the hosts each worker is allowed"
               dir: files
               dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:os', 'node:path']
             git:
@@ -112,7 +118,7 @@ project:
               description: 'The lines the harness prints that more than one use case shares'
               files: wording.ts
             workers:
-              description: "A worker's life: start, attach, refresh, ship, retire and discard, and the list of workers with their sessions and transcripts"
+              description: "A worker's life: start, attach, refresh, ship, allow and disallow hosts, retire and discard, and the list of workers with their sessions and transcripts"
               dir: workers
               entry: harness.ts
               dependencies: [domain, ports, wording, 'node:crypto', 'node:path']
@@ -125,8 +131,8 @@ project:
           files: dashboard-page.ts
           dependencies: [app, dashboardPanels, dashboardShell, domain]
         dashboardPanels:
-          description: "The parts of the dashboard's home page that stand alone: lessons waiting, what workers can reach, runs, and the end of each session"
-          files: [dashboard-lessons.ts, dashboard-reach.ts, dashboard-runs.ts, dashboard-session.ts]
+          description: "The parts of the dashboard's home page that stand alone: lessons waiting, what workers can reach, a worker's own hosts and refusals, runs, and the end of each session"
+          files: [dashboard-hosts.ts, dashboard-lessons.ts, dashboard-reach.ts, dashboard-runs.ts, dashboard-session.ts]
           dependencies: [app, dashboardShell, domain]
         dashboardShell:
           description: 'What every dashboard page shares: its head and styles, escaping, and the script that reloads it'
