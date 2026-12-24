@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Activity } from './domain/activity.ts';
+import type { LessonInbox } from './domain/lessons.ts';
 import type { Worker } from './app/workers/harness.ts';
 import type { Reach } from './dashboard-reach.ts';
 import { homePage, plainLines, requestPage } from './dashboard-page.ts';
@@ -15,6 +16,7 @@ type DashboardSetup = {
   alive: (pid: number) => boolean;
   spawn: (argv: string[], output: (chunk: string) => void) => number | undefined;
   reach: () => Reach;
+  lessons: () => LessonInbox[];
   autoShip: () => string[];
   setAutoShip: (repo: string, on: boolean) => void;
   requestOutput: (id: string, n: number) => string | undefined;
@@ -113,6 +115,7 @@ const renderHome = async (setup: DashboardSetup, output: (pid: number) => string
     sessions: (id) => sessionsOrNone(setup, id),
     requestOutput: setup.requestOutput,
     reach: setup.reach(),
+    lessons: setup.lessons(),
     autoShip: repos(workers, listed).map((repo) => ({ repo, on: listed.includes(repo) })),
     actions: Object.entries(actions).map(([name, { branch }]) => ({ name, branch })),
     runs: setup.activities().map((activity) => ({ activity, state: runState(setup, activity), output: output(activity.pid) ?? plainLines(activity) })),

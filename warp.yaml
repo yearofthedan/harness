@@ -23,6 +23,9 @@ project:
               description: "A change's id, its repo and the name it runs under"
               files: change.ts
               dependencies: ['node:path']
+            lessons:
+              description: 'An inbox of incidents waiting to be assessed into lessons'
+              files: lessons.ts
             requests:
               description: "A worker's ship requests, the host's answer to each, and whether a request says the worker is done with its change"
               files: requests.ts
@@ -85,7 +88,7 @@ project:
               dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:path']
               test: { modules: { tests: { dependencies: [processes] } } }
             files:
-              description: "What the harness keeps on the host's disk: run records and ship logs, ship requests and their answers, the ship lock, worker tokens, the command log, the auto-ship list and scratch folders"
+              description: "What the harness keeps on the host's disk: run records and ship logs, ship requests and their answers, the ship lock, worker tokens, the command log, the auto-ship list, scratch folders and lesson inboxes"
               dir: files
               dependencies: [domain, ports, 'node:crypto', 'node:fs', 'node:os', 'node:path']
             git:
@@ -117,7 +120,11 @@ project:
         dashboardPage:
           description: "The HTML of the dashboard's home and request pages, drawn from a view of workers, runs and auto-ship repos"
           files: dashboard-page.ts
-          dependencies: [app, dashboardReach, dashboardShell, domain]
+          dependencies: [app, dashboardLessons, dashboardReach, dashboardShell, domain]
+        dashboardLessons:
+          description: "The dashboard's count of incidents waiting to be assessed into lessons"
+          files: dashboard-lessons.ts
+          dependencies: [dashboardShell, domain]
         dashboardReach:
           description: "The dashboard's panel of the hosts and models workers can reach"
           files: dashboard-reach.ts

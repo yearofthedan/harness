@@ -1,6 +1,8 @@
 import type { Activity } from './domain/activity.ts';
 import { oomKilledNote, stepPrefix, stoppedNote } from './app/wording.ts';
 import type { Worker } from './app/workers/harness.ts';
+import type { LessonInbox } from './domain/lessons.ts';
+import { lessonsPanel } from './dashboard-lessons.ts';
 import { type Reach, reachPanel } from './dashboard-reach.ts';
 import { escape, head, script } from './dashboard-shell.ts';
 import { shipped } from './domain/run.ts';
@@ -18,6 +20,7 @@ export type HomeView = {
   autoShip: { repo: string; on: boolean }[];
   runs: RunView[];
   reach: Reach;
+  lessons: LessonInbox[];
   actions: { name: string; branch: boolean }[];
 };
 
@@ -181,7 +184,7 @@ export const homePage = (view: HomeView) => `${head('harness')}
 <header${view.workers.some((worker) => worker.state === 'stuck') ? ' class="alert"' : ''}><div><h1>harness</h1><p class="headline">${escape(headline(view.workers))}</p></div>
 <p class="parts">${view.gateway.map(escape).join('<br>')}</p></header><main class="board">
 <div>${repoSections(view) || '<p>No changes yet: harness start in a checkout.</p>'}</div>
-<aside><h2>runs</h2>${runList(view)}<h2>workers</h2>${reachPanel(view.reach)}</aside></main>${script(busy(view) ? 3 : 15)}</body></html>`;
+<aside><h2>lessons</h2>${lessonsPanel(view.lessons)}<h2>runs</h2>${runList(view)}<h2>workers</h2>${reachPanel(view.reach)}</aside></main>${script(busy(view) ? 3 : 15)}</body></html>`;
 
 export const requestPage = (id: string, n: number, output: string) =>
   `${head(`${id} #${n}`)}</head><body><header><h1>${escape(id)} #${n}</h1></header>`

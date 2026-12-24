@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Activity } from './domain/activity.js';
+import type { LessonInbox } from './domain/lessons.ts';
 import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './app/workers/harness.ts';
 
@@ -21,7 +22,7 @@ const outputs: Record<string, string> = { 'snippets/calm-heron#4': 'running ./do
 
 const reach = { hosts: '# npm\n^registry\\.npmjs\\.org$\n^.+\\.example\\.com$\n', grants: ['anthropic/*'], roles: { default: 'anthropic/a:high' } };
 
-const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp']) => {
+const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp'], lessons: LessonInbox[] = []) => {
   const spawned: string[][] = [];
   const switched: [string, boolean][] = [];
   const clock = 20_000;
@@ -41,6 +42,7 @@ const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [
       return 42;
     },
     reach: () => reach,
+    lessons: () => lessons,
     autoShip: () => listed,
     setAutoShip: (repo, on) => switched.push([repo, on]),
     requestOutput: (id, n) => outputs[`${id}#${n}`],
@@ -211,6 +213,14 @@ describe('dashboard', () => {
     assert.doesNotMatch(panel, /# npm/);
     assert.match(panel, /<code>anthropic\/\*<\/code>/);
     assert.match(panel, /default<\/dt><dd><code>anthropic\/a:high/);
+  });
+
+  it('counts the incidents waiting to be assessed, and says where they are', async () => {
+    const inboxes = [{ from: 'this machine', waiting: 1 }, { from: 'warp/brave-yak', waiting: 2 }];
+    const body = String((await board([], [], [], [], inboxes).ask('GET', '/')).body);
+    assert.match(body, /3 incidents waiting/);
+    assert.match(body, /<dt>2<\/dt><dd>warp\/brave-yak<\/dd>/);
+    assert.match(String((await board().ask('GET', '/')).body), /no incidents waiting/);
   });
 
   it('serves the output of a request the change has', async () => {

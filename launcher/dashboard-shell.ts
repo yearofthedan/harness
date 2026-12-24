@@ -39,7 +39,7 @@ article>*{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}article>h3{grid-co
 .menu>div{position:absolute;z-index:1;top:3.25rem;right:1rem;width:min(21rem,100% - 2rem);padding:1rem;border:2px solid var(--control);
 background:var(--card);box-shadow:0 .5rem 1.5rem #0005}
 .menu form{display:flex;gap:.4rem;margin:0 0 .4rem}.menu input{flex:1;min-width:0}
-aside h2{margin-bottom:.75rem}aside h2+*~h2{margin-top:2.25rem}dl{display:grid;grid-template-columns:auto 1fr;gap:.1rem .75rem;margin:0}dt{font-size:.8125rem}dd{margin:0;overflow-wrap:anywhere}h4{margin:.9rem 0 .2rem;font-size:.8125rem}
+aside h2{margin-bottom:.75rem}aside h2+*~h2{margin-top:2.25rem}dl{display:grid;align-items:baseline;grid-template-columns:auto 1fr;gap:.1rem .75rem;margin:0}dt{font-size:.8125rem}dd{margin:0;overflow-wrap:anywhere}h4{margin:.9rem 0 .2rem;font-size:.8125rem}
 .state b{font-weight:inherit}.stuck .state b{padding:.05rem .5rem .1rem;border-radius:.2rem;background:var(--text);color:var(--card);font-weight:700}
 .state b::before,.run.running summary::after,.run.failed summary::after{content:'';display:inline-block;width:.65em;height:.65em}
 .state b::before{margin-right:.4em;background:linear-gradient(90deg,var(--muted) 35%,#0000 0 65%,var(--muted) 0)}.run summary::after{margin-left:.5em}
