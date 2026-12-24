@@ -4,7 +4,7 @@ import type { Setup } from './setup.ts';
 
 export const containerOf = ({ repo, change }: ChangeId) => `harness-${repo}-${change}`;
 
-export const resolve = (setup: Setup, id: string): ChangeId => {
+const resolve = (setup: Setup, id: string): ChangeId => {
   if (id === '') throw new Error('name a change: harness list shows them');
   if (id.includes('/')) return parseChangeId(id);
   const found = setup.runs.changes().filter(({ change }) => change === id);

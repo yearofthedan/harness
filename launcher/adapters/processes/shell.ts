@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import type { Commands, Run } from '../../ports/process.ts';
 
-export const run: Run = (command, args, options = {}) => {
+const run: Run = (command, args, options = {}) => {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env,

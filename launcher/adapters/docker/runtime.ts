@@ -5,7 +5,7 @@ import type { Commands, RunOptions } from '../../ports/process.ts';
 import type { Container, GatewaySpec, Runtime } from '../../ports/runtime.ts';
 
 export const network = 'harness';
-export const proxy = 'harness-proxy';
+const proxy = 'harness-proxy';
 const toolsVolume = 'harness-tools';
 const tools = `${toolsVolume}:/opt/tools:ro`;
 const caches = ['harness-pnpm-store:/pnpm-store', 'harness-pnpm-cache:/pnpm-cache', 'harness-corepack:/corepack'];
