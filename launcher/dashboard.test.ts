@@ -6,9 +6,9 @@ import type { Worker } from './app/workers/harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' };
 const ship = { at: '2026-12-17T09:21:40Z', head: 'h', target: 'main', main: 'm', result: 'shipped' as const, commit: 'e81f03a9' };
-const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oomKilled: true, links: ['http://127.0.0.1:4173'] };
-const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
-const stuck: Worker = { id: 'warp/brave-yak', repo: 'warp', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], requests: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oomKilled: false, links: [] };
+const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oldSettings: false, oomKilled: true, links: ['http://127.0.0.1:4173'] };
+const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [] };
+const stuck: Worker = { id: 'warp/brave-yak', repo: 'warp', state: 'stuck', stuck: 'rebase onto main 91ab2e4 conflicts in src/load.ts', ships: [], requests: [], base: 'bbbbbbb2', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [] };
 
 const shipping: Worker = { ...running, id: 'snippets/calm-heron', repo: 'snippets', ships: [], requests: [
   { n: 4, sent: 0, done: false },
@@ -18,6 +18,8 @@ const shipping: Worker = { ...running, id: 'snippets/calm-heron', repo: 'snippet
 ] };
 
 const outputs: Record<string, string> = { 'snippets/calm-heron#4': 'running ./do check\n<lint>', 'snippets/calm-heron#3': 'check failed\n' };
+
+const reach = { hosts: '# npm\n^registry\\.npmjs\\.org$\n^.+\\.example\\.com$\n', grants: ['anthropic/*'], roles: { default: 'anthropic/a:high' } };
 
 const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [running, stuck], listed: string[] = ['warp']) => {
   const spawned: string[][] = [];
@@ -38,6 +40,7 @@ const board = (runs: Activity[] = [], live: number[] = [], workers: Worker[] = [
       output('ok\n');
       return 42;
     },
+    reach: () => reach,
     autoShip: () => listed,
     setAutoShip: (repo, on) => switched.push([repo, on]),
     requestOutput: (id, n) => outputs[`${id}#${n}`],
@@ -191,7 +194,23 @@ describe('dashboard', () => {
     const refreshes = async (worker: Worker) =>
       String((await board([], [], [worker]).ask('GET', '/')).body).split('value="refresh"').length - 1;
     assert.equal(await refreshes(running), 2);
+    assert.equal(await refreshes({ ...stopped, oldSettings: true }), 2);
     assert.equal(await refreshes(stopped), 1);
+  });
+
+  it('says when a worker runs on old settings', async () => {
+    const body = String((await board([], [], [{ ...stopped, oldSettings: true }]).ask('GET', '/')).body);
+    assert.match(body, /old settings: refresh applies yours/);
+  });
+
+  it('lists the hosts and models workers can reach, showing a host pattern it cannot simplify as written', async () => {
+    const body = String((await board().ask('GET', '/')).body);
+    const panel = body.slice(body.indexOf('hosts and models'));
+    assert.match(panel, /<code>registry\.npmjs\.org<\/code>/);
+    assert.match(panel, /<code>\^\.\+\\\.example\\\.com\$<\/code>/);
+    assert.doesNotMatch(panel, /# npm/);
+    assert.match(panel, /<code>anthropic\/\*<\/code>/);
+    assert.match(panel, /default<\/dt><dd><code>anthropic\/a:high/);
   });
 
   it('serves the output of a request the change has', async () => {

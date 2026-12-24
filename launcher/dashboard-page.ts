@@ -1,6 +1,7 @@
 import type { Activity } from './domain/activity.ts';
 import { oomKilledNote, stepPrefix, stoppedNote } from './app/wording.ts';
 import type { Worker } from './app/workers/harness.ts';
+import { type Reach, reachPanel } from './dashboard-reach.ts';
 import { escape, head, script } from './dashboard-shell.ts';
 import { shipped } from './domain/run.ts';
 import type { ShipRequest } from './domain/requests.ts';
@@ -16,6 +17,7 @@ export type HomeView = {
   requestOutput: (id: string, n: number) => string | undefined;
   autoShip: { repo: string; on: boolean }[];
   runs: RunView[];
+  reach: Reach;
   actions: { name: string; branch: boolean }[];
 };
 
@@ -65,6 +67,7 @@ const stateNotes = (worker: Worker) => [
     : `<br><small>${escape(worker.stuck)}</small><br><small>inspect it with <code>harness attach ${escape(worker.id)}</code></small>`,
   worker.state === 'stopped' ? `<br><small>${stoppedNote}</small>` : '',
   worker.oldImage ? '<br><small>old image: refresh moves it</small>' : '',
+  worker.oldSettings ? '<br><small>old settings: refresh applies yours</small>' : '',
   worker.oomKilled ? `<br><small>${oomKilledNote}</small>` : '',
 ].join('');
 
@@ -98,7 +101,7 @@ const card = (worker: Worker, view: HomeView) => {
   const opens = worker.links.map((url) => `<div><a href="${escape(url)}">${escape(url)}</a></div>`).join('');
   const ships = worker.ships.some((ship) => ship.result === 'shipped') ? `<div><small>${escape(shipped(worker.ships))}</small></div>` : '';
   return `<article class="${escape(worker.state)}"><h3>${escape(worker.id.slice(worker.repo.length + 1))}</h3>`
-    + `<div class="actions">${worker.oldImage ? actionForm(worker, view.token, 'refresh') : ''}`
+    + `<div class="actions">${worker.oldImage || worker.oldSettings ? actionForm(worker, view.token, 'refresh') : ''}`
     + `${actionForm(worker, view.token, 'ship')}${menu(worker, view)}</div>`
     + `<div class="state"><b>${escape(worker.state)}</b>${stateNotes(worker)}</div>`
     + `${opens}${requestLines(worker, currentRequests(worker), view.requestOutput)}${ships}</article>`;
@@ -178,7 +181,7 @@ export const homePage = (view: HomeView) => `${head('harness')}
 <header${view.workers.some((worker) => worker.state === 'stuck') ? ' class="alert"' : ''}><div><h1>harness</h1><p class="headline">${escape(headline(view.workers))}</p></div>
 <p class="parts">${view.gateway.map(escape).join('<br>')}</p></header><main class="board">
 <div>${repoSections(view) || '<p>No changes yet: harness start in a checkout.</p>'}</div>
-<aside><h2>runs</h2>${runList(view)}</aside></main>${script(busy(view) ? 3 : 15)}</body></html>`;
+<aside><h2>runs</h2>${runList(view)}<h2>workers</h2>${reachPanel(view.reach)}</aside></main>${script(busy(view) ? 3 : 15)}</body></html>`;
 
 export const requestPage = (id: string, n: number, output: string) =>
   `${head(`${id} #${n}`)}</head><body><header><h1>${escape(id)} #${n}</h1></header>`

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ChangeId } from '../../domain/change.ts';
 import type { Forward, Tools } from '../../domain/run.ts';
 import { missingIdentityFix, oomKilledNote } from '../wording.ts';
@@ -50,7 +51,9 @@ export const modelsFile = (setup: Setup, token: string) => {
     `  ${provider}:\n    transport: pi-native\n    baseUrl: http://${gatewayName}:${gatewayPort}\n    apiKey: ${token}\n`).join('')}`;
 };
 
-export const deliver = (setup: Setup, container: string, tools: Tools, session: string) => {
+export const settingsDigest = (settings: string) => createHash('sha256').update(settings).digest('hex').slice(0, 12);
+
+export const deliver = (setup: Setup, container: string, tools: Tools, session: string): { settings: string } => {
   const { runtime } = setup;
   step(setup, `omp ${tools.omp} and bun ${tools.bun} (installed once per version pair)`);
   runtime.installTools(setup.workerImage, ['harness-tools', tools.bun, tools.omp]);
@@ -60,9 +63,11 @@ export const deliver = (setup: Setup, container: string, tools: Tools, session: 
   unpack('ponytail', tools.ponytail);
   unpack('snippets', tools.snippets);
   unpack('harness', tools.harness);
-  runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/config.yml"'], setup.settings());
+  const settings = setup.settings();
+  runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/config.yml"'], settings);
   step(setup, 'Ponytail, snippets and harness plugins, then omp in tmux');
   runtime.stream(container, ['harness-session', session, toolsDir(tools)]);
+  return { settings: settingsDigest(settings) };
 };
 
 export const requireIdentity = (setup: Setup): Identity => {

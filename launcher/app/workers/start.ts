@@ -28,6 +28,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
   const container = containerOf(changeId);
   const environment = environmentAt(setup, mirrorPath, base, repo);
   let ports: Forward[] = [];
+  let delivered: { settings?: string } = {};
   setup.scratch.within('start', (checkout) => {
     let admitted = false;
     try {
@@ -43,7 +44,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
       runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], modelsFile(setup, token));
       postCreate(setup, container, environment);
       ports = forward(setup, id, container, environment.forwardPorts);
-      deliver(setup, container, tools, session);
+      delivered = deliver(setup, container, tools, session);
     } catch (error) {
       if (admitted) tokens.revoke(container);
       runtime.removeRelays(id);
@@ -53,7 +54,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
     }
   });
   const record: RunRecord = {
-    repo, change, base, image: runtime.imageId(environment.image), layer: setup.layer, ports, session, tools,
+    repo, change, base, image: runtime.imageId(environment.image), layer: setup.layer, ...delivered, ports, session, tools,
     toolHistory: [tools], state: 'running',
   };
   runs.write(record);

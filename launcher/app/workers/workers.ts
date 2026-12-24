@@ -1,15 +1,18 @@
 import { join } from 'node:path';
 import type { ShipRequest } from '../../domain/requests.ts';
-import { type RecordedTools, type Ship, shipped, workerState } from '../../domain/run.ts';
+import { type RecordedTools, type RunRecord, type Ship, shipped, workerState } from '../../domain/run.ts';
 import { oomKilledNote, stoppedNote } from '../wording.ts';
 import { load } from './load.ts';
 import type { Setup } from './setup.ts';
-import { agentFiles, link } from './worker-container.ts';
+import { agentFiles, link, settingsDigest } from './worker-container.ts';
 
 export type Worker = {
   id: string; repo: string; state: string; stuck?: string; ships: Ship[]; requests: ShipRequest[]; age?: string; base: string;
-  tools: RecordedTools; toolHistory: RecordedTools[]; oldImage: boolean; oomKilled: boolean; links: string[];
+  tools: RecordedTools; toolHistory: RecordedTools[]; oldImage: boolean; oldSettings: boolean; oomKilled: boolean; links: string[];
 };
+
+const hasOldSettings = (setup: Setup, { settings }: RunRecord) =>
+  settings !== undefined && settings !== settingsDigest(setup.settings());
 
 export const workers = (setup: Setup): Worker[] => {
   const { runtime, runs } = setup;
@@ -24,15 +27,16 @@ export const workers = (setup: Setup): Worker[] => {
       id, repo, state: workerState(record, container), stuck: record.stuck, ships: runs.ships(changeId),
       requests: runs.requests(changeId), age: container?.age, base: record.base,
       tools: record.tools, toolHistory: record.toolHistory, oldImage: record.layer !== setup.layer,
+      oldSettings: hasOldSettings(setup, record),
       oomKilled: container?.oomKilled === true, links: (record.ports ?? []).map(link),
     };
   });
 };
 
 export const list = (setup: Setup): string[] =>
-  workers(setup).map(({ id, state, stuck, ships, oldImage, oomKilled, links }) =>
+  workers(setup).map(({ id, state, stuck, ships, oldImage, oldSettings, oomKilled, links }) =>
     `${id}\t${state}${stuck ? `: ${stuck}` : ''}${state === 'stopped' ? ` (${stoppedNote})` : ''}`
-    + `${oldImage ? ' (old image: harness refresh moves it)' : ''}${oomKilled ? ` (${oomKilledNote})` : ''}`
+    + `${oldImage ? ' (old image: harness refresh moves it)' : ''}${oldSettings ? ' (old settings: harness refresh applies yours)' : ''}${oomKilled ? ` (${oomKilledNote})` : ''}`
     + `\t${shipped(ships)}${links.map((found) => `\t${found}`).join('')}`);
 
 export const requestOutput = (setup: Setup, id: string, n: number): string | undefined =>

@@ -31,7 +31,8 @@ file in `$VISUAL` or `$EDITOR` (`vi` when neither is set); an editor that return
 `code --wait`. The first `start` or `settings` creates the file from the groups of your own omp settings that
 [`omp-settings.json`](omp-settings.json) lists, which are the ones that work in a container; credentials, host paths and
 speech stay on the host. Every worker gets the file as its omp config, under the overlay, and
-`harness refresh <change>` gives a running worker your edits.
+`harness refresh <change>` gives a running worker your edits. `harness list` and the dashboard mark a worker whose
+settings are older than the file.
 
 A worker commits as you: `start` and `refresh` copy your host's git `user.name` and `user.email` into the worker
 checkout's git config, and both refuse while either is unset.
@@ -258,11 +259,13 @@ The folder's path names the worker each incident came from.
 - a section per repo, with a switch that adds it to or removes it from the auto-ship list
   ([Shipping from the worker](#shipping-from-the-worker));
 - a card per change, the stuck ones first: its state and why it is stuck if it is, its forwarded ports, its ships so far,
-  the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image is old;
+  the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image or omp settings are old;
 - under a card's **more**: refresh, ship to another branch, discard, the `harness attach` command, each omp session's
   transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, Ponytail, snippets
   and harness versions it runs;
-- the runs: every `harness` command that changes something, from the page or a terminal, with its steps and output.
+- the runs: every `harness` command that changes something, from the page or a terminal, with its steps and output;
+- the hosts workers can reach through the proxy, from [`image/proxy/allow`](image/proxy/allow), the models the gateway
+  allows them, and the models your worker settings pick.
 
 A request's number links to what `harness ship` printed for it. The page reloads itself every 15 seconds, or every 3
 while something runs, and waits while a **more** menu is open or text is selected.

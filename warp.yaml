@@ -117,14 +117,18 @@ project:
         dashboardPage:
           description: "The HTML of the dashboard's home and request pages, drawn from a view of workers, runs and auto-ship repos"
           files: dashboard-page.ts
-          dependencies: [app, dashboardShell, domain]
+          dependencies: [app, dashboardReach, dashboardShell, domain]
+        dashboardReach:
+          description: "The dashboard's panel of the hosts and models workers can reach"
+          files: dashboard-reach.ts
+          dependencies: [dashboardShell]
         dashboardShell:
           description: 'What every dashboard page shares: its head and styles, escaping, and the script that reloads it'
           files: dashboard-shell.ts
         dashboard:
           description: 'Serves the dashboard on 127.0.0.1: checks the host and token, routes GET and POST, and runs the harness commands its buttons ask for'
           files: dashboard.ts
-          dependencies: [app, dashboardPage, domain, 'node:crypto']
+          dependencies: [app, dashboardPage, dashboardReach, domain, 'node:crypto']
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts

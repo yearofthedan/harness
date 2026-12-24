@@ -27,8 +27,8 @@ export const refresh = (setup: Setup, id: string) => {
   const ports = forward(setup, name, container, environment.forwardPorts, record.ports);
   step(setup, 'resolving omp, Bun, Ponytail and snippets versions');
   const tools = setup.tools();
-  deliver(setup, container, tools, record.session);
-  save({ ...record, image, layer: setup.layer, ports, tools, toolHistory: [...record.toolHistory, tools] });
+  const delivered = deliver(setup, container, tools, record.session);
+  save({ ...record, image, layer: setup.layer, ...delivered, ports, tools, toolHistory: [...record.toolHistory, tools] });
   ompRunning(setup, id, container);
   setup.say(`${id} now runs ${summary(tools)}`);
 };

@@ -25,7 +25,7 @@ import { confirm } from './adapters/processes/prompt.ts';
 import { gatewayControl } from './app/host/gateway.ts';
 import { dockerProblem } from './adapters/docker/docker-probe.ts';
 import { confined, docker, network } from './adapters/docker/runtime.ts';
-import { carried, yaml } from './domain/settings.ts';
+import { carried, modelRoles, yaml } from './domain/settings.ts';
 import { commands } from './adapters/processes/shell.ts';
 import { autoShipList } from './adapters/files/auto-ship.ts';
 import { heartbeatSeconds, watcher } from './app/host/watch.ts';
@@ -177,6 +177,8 @@ const hostIdentity = (): Identity | undefined => {
   }
 };
 
+const grants: string[] = JSON.parse(readFileSync(join(root, 'gateway', 'models.json'), 'utf8'));
+
 const h = harness({
   run,
   tools,
@@ -186,7 +188,7 @@ const h = harness({
   tokens: workerTokensFile(join(home, 'gateway', 'clients.json')),
   runs: runFiles(home),
   scratch: scratchFolders,
-  models: JSON.parse(readFileSync(join(import.meta.dirname, '..', 'gateway', 'models.json'), 'utf8')),
+  models: grants,
   settings: workerSettings,
   identity: hostIdentity,
   environment,
@@ -382,6 +384,7 @@ try {
     case 'dashboard': {
       await control.catchUp();
       const port = Number(values.port ?? 7777);
+      const hosts = readFileSync(join(root, 'image', 'proxy', 'allow'), 'utf8');
       const token = randomBytes(24).toString('base64url');
       const board = dashboard({
         token,
@@ -391,6 +394,7 @@ try {
         sessions: (change) => h.sessions(change),
         transcript: (change, session) => h.transcript(change, session),
         activities: () => activities(home),
+        reach: () => ({ hosts, grants, roles: modelRoles(workerSettings()) }),
         autoShip: () => autoShip.repos(),
         setAutoShip: (repo, on) => autoShip.set(repo, on),
         requestOutput: (change, n) => h.requestOutput(change, n),
