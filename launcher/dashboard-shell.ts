@@ -42,9 +42,9 @@ background:var(--card);box-shadow:0 .5rem 1.5rem #0005}
 aside h2{margin-bottom:.75rem}h4{margin:.9rem 0 .2rem;font-size:.8125rem}
 .state b{font-weight:inherit}.stuck .state b{padding:.05rem .5rem .1rem;border-radius:.2rem;background:var(--text);color:var(--card);font-weight:700}
 .state b::before,.run.running summary::after,.run.failed summary::after{content:'';display:inline-block;width:.65em;height:.65em}
-.state b::before{margin-right:.4em;border:2px solid var(--muted)}.run summary::after{margin-left:.5em}
-.running .state b::before,.run.running summary::after{border:0;border-radius:50%;background:var(--good)}
-.stuck .state b::before,.run.failed summary::after{border:0;background:currentColor;
+.state b::before{margin-right:.4em;background:linear-gradient(90deg,var(--muted) 35%,#0000 0 65%,var(--muted) 0)}.run summary::after{margin-left:.5em}
+.running .state b::before,.run.running summary::after{border-radius:50%;background:var(--good)}
+.stuck .state b::before,.run.failed summary::after{background:currentColor;
 clip-path:polygon(0 18%,18% 0,50% 32%,82% 0,100% 18%,68% 50%,100% 82%,82% 100%,50% 68%,18% 100%,0 82%,32% 50%)}
 .run.failed summary{font-weight:700}
 .switch{display:flex;gap:.5rem;align-items:center;border-color:#0000;padding-inline:.3rem}
