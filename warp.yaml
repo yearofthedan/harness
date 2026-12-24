@@ -32,6 +32,9 @@ project:
             run:
               description: 'The run record, the ship log, and when a worker ships again or is stuck'
               files: run.ts
+            session:
+              description: 'The end of an omp session file: its title, latest events and whether the agent has ended its turn'
+              files: session.ts
             settings:
               description: "Which of the user's omp settings carry into a worker, written as YAML"
               files: settings.ts
@@ -120,22 +123,18 @@ project:
         dashboardPage:
           description: "The HTML of the dashboard's home and request pages, drawn from a view of workers, runs and auto-ship repos"
           files: dashboard-page.ts
-          dependencies: [app, dashboardLessons, dashboardReach, dashboardShell, domain]
-        dashboardLessons:
-          description: "The dashboard's count of incidents waiting to be assessed into lessons"
-          files: dashboard-lessons.ts
-          dependencies: [dashboardShell, domain]
-        dashboardReach:
-          description: "The dashboard's panel of the hosts and models workers can reach"
-          files: dashboard-reach.ts
-          dependencies: [dashboardShell]
+          dependencies: [app, dashboardPanels, dashboardShell, domain]
+        dashboardPanels:
+          description: "The parts of the dashboard's home page that stand alone: lessons waiting, what workers can reach, runs, and the end of each session"
+          files: [dashboard-lessons.ts, dashboard-reach.ts, dashboard-runs.ts, dashboard-session.ts]
+          dependencies: [app, dashboardShell, domain]
         dashboardShell:
           description: 'What every dashboard page shares: its head and styles, escaping, and the script that reloads it'
           files: dashboard-shell.ts
         dashboard:
           description: 'Serves the dashboard on 127.0.0.1: checks the host and token, routes GET and POST, and runs the harness commands its buttons ask for'
           files: dashboard.ts
-          dependencies: [app, dashboardPage, dashboardReach, domain, 'node:crypto']
+          dependencies: [app, dashboardPage, dashboardPanels, domain, 'node:crypto']
         cli:
           description: 'Parses the arguments and wires every part to the host'
           files: cli.ts

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -738,7 +738,29 @@ describe('workers', () => {
     const [worker] = h.workers();
     assert.equal(worker?.id, 'repo/a');
     assert.equal(worker?.tools.omp, '19.5.0');
-    assert.deepEqual(h.sessions('a'), ['sessions/--work--/2026_abc.jsonl']);
+    assert.deepEqual(h.peek('a'), { files: ['sessions/--work--/2026_abc.jsonl'], tail: undefined });
+  });
+
+  it('tails the session written last, leaving out subagents', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.deepEqual(h.peek('a'), { files: [], tail: undefined });
+    const sessions = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/sessions/--work--');
+    mkdirSync(join(sessions, '2026_new'), { recursive: true });
+    const write = (file: string, title: string, text: string, written: number) => {
+      const message = { type: 'message', timestamp: '2026-12-24T03:41:40Z', message: { role: 'assistant', content: [{ type: 'text', text }] } };
+      writeFileSync(join(sessions, file), [{ type: 'title', title }, { type: 'custom', data: 'x' }, message].map((line) => JSON.stringify(line)).join('\n'));
+      utimesSync(join(sessions, file), written, written);
+    };
+    write('2026_new.jsonl', 'Newer', 'on it', 2_000);
+    write('2026_old.jsonl', 'Older', 'done', 1_000);
+    write('2026_new/Helper.jsonl', 'Helper', 'helping', 3_000);
+    const { files, tail } = h.peek('a');
+    assert.deepEqual(files, ['sessions/--work--/2026_new.jsonl', 'sessions/--work--/2026_old.jsonl']);
+    assert.equal(tail?.title, 'Newer');
+    assert.deepEqual(tail?.events, ['on it']);
+    runtime.stopped.add('harness-repo-a');
+    assert.deepEqual(h.peek('a'), { files: [] });
   });
 
   it('reports a worker that lost a process for lack of memory', () => {
