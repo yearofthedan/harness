@@ -246,11 +246,12 @@ service that anyone can hold an account on, such as `api.github.com` or a storag
 when a worker with hosts of its own is in a repo on the auto-ship list. The names in the refused list come from the agent, so read
 one before allowing it.
 
-The proxy tells workers apart by their address on the `harness` network and reads each one's hosts from `~/.harness/reach/hosts/`. It
+The proxy is [Smokescreen](https://github.com/stripe/smokescreen), with a little Go in [`image/proxy`](image/proxy) that tells it who is
+asking and what they may reach. Its tests run when its image is built. It tells workers apart by their address on the `harness` network and reads each one's hosts from `~/.harness/reach/hosts/`. It
 dials public addresses only, so a name that points at your machine or network fails even when allowed, and holds at most 128
-connections for each worker. `~/.harness/reach/log/<container>.opened.jsonl` records the allowed hosts a worker asked for, at most once a
-minute for each, and stays when the worker goes. Workers
-can reach each other, so this is no wall between two that cooperate. The throwaway runner in which `ship` checks a change gets none of
+connections for each worker. In `~/.harness/reach/log/`, `<container>.opened.jsonl` records the allowed hosts a worker asked
+for, at most once a minute for each, and `<container>.closed.jsonl` the bytes each finished connection sent and received. Both stay when
+the worker goes. Workers can reach each other, so this is no wall between two that cooperate. The throwaway runner in which `ship` checks a change gets none of
 the worker's hosts, so a check that needs one fails there.
 
 The dashboard lists the hosts the proxy refused each worker in the last day, with a button that allows them. omp tries some hosts of
