@@ -11,6 +11,7 @@ export type RunRecord = {
   base: string;
   image: string;
   layer?: string;
+  settings?: string;
   ports?: Forward[];
   session: string;
   tools: RecordedTools;

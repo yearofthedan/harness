@@ -175,6 +175,7 @@ const localRuntime = (root: string): LocalRuntime => {
 };
 
 const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha1') => {
+  const settings = { current: 'theme:\n  dark: titanium\n' };
   const author: { current: Identity | undefined } = { current: { name: 'Dan', email: 'dan@example.com' } };
   const root = mkdtempSync(join(tmpdir(), 'harness-test-'));
   const remote = origin(root, objectFormat);
@@ -206,7 +207,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
     },
     tools: () => ({ ...current }),
     archive: () => run('tar', ['-c', '-C', plugin, '.']),
-    settings: () => 'theme:\n  dark: titanium\n',
+    settings: () => settings.current,
     identity: () => author.current,
     runtime,
     git: hostGit(commands, home),
@@ -225,7 +226,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
     git(work(change), 'commit', '--quiet', '-am', `edit for ${change}`);
   };
   return {
-    root, remote, runtime, said, home, h, work, commit, current, author, environment, clients: join(home, 'gateway', 'clients.json'),
+    root, remote, runtime, said, home, h, work, commit, current, author, environment, settings, clients: join(home, 'gateway', 'clients.json'),
   };
 };
 
@@ -875,6 +876,28 @@ describe('refresh onto a new image', () => {
     runtime.mounts.set('harness-repo-a', []);
     h.refresh('a');
     assert.ok(runtime.mounts.get('harness-repo-a')?.includes(`${join(home, 'shared/repo/a')}:/harness/shared`));
+  });
+
+  it('flags a worker started on settings you have since edited, until refresh gives it yours', () => {
+    const { h, remote, settings } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    assert.equal(h.workers()[0]?.oldSettings, false);
+    settings.current = 'theme:\n  dark: basalt\n';
+    assert.equal(h.workers()[0]?.oldSettings, true);
+    assert.match(h.list()[0] ?? '', /old settings: harness refresh applies yours/);
+    h.refresh('a');
+    assert.equal(h.workers()[0]?.oldSettings, false);
+    assert.doesNotMatch(h.list()[0] ?? '', /old settings/);
+  });
+
+  it('does not call settings old when the record does not say which the worker got', () => {
+    const { h, remote, settings, home } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const file = join(home, 'runs/repo/a/run.json');
+    const { settings: _, ...recorded } = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify(recorded));
+    settings.current = 'theme:\n  dark: basalt\n';
+    assert.equal(h.workers()[0]?.oldSettings, false);
   });
 
   it('flags a worker on an old image, and refresh moves it with its checkout and omp state', () => {
