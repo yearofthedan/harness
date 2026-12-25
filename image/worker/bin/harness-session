@@ -26,4 +26,10 @@ fi
 plugin harness harness-worker@harness
 cd /work
 tmux kill-session -t omp 2>/dev/null || true
-exec tmux new-session -d -s omp -c /work -e "PATH=$PATH" omp --config /opt/harness/omp/config.yml --session-id "$session"
+# workaround: tmux 3.5a exits 1 on a create right after the kill above; remove when a create here stops failing
+attempt=0
+until tmux new-session -d -s omp -c /work -e "PATH=$PATH" omp --config /opt/harness/omp/config.yml --session-id "$session"; do
+  attempt=$((attempt + 1))
+  [ "$attempt" -lt 10 ] || exit 1
+  sleep 0.2
+done

@@ -900,6 +900,25 @@ describe('attach', () => {
     assert.deepEqual(runtime.attached, ['harness-repo-a']);
   });
 
+  it('starts omp again on a running worker whose session is gone', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const [session] = runtime.sessions;
+    omp.report = 'omp exited with status unknown';
+    const stream = runtime.stream.bind(runtime);
+    runtime.stream = (container, argv) => {
+      stream(container, argv);
+      omp.report = '';
+    };
+    try {
+      h.attach('a');
+    } finally {
+      omp.report = '';
+    }
+    assert.deepEqual(runtime.sessions.at(-1), session);
+    assert.deepEqual(runtime.attached, ['harness-repo-a']);
+  });
+
   it('says the change is done when a done ship retires the worker during the attach', () => {
     const { h, remote, runtime, said, home } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });

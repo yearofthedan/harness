@@ -6,8 +6,10 @@ export const attach = (setup: Setup, id: string) => {
   const { runtime } = setup;
   const { record, changeId, container } = load(setup, id);
   const named = `${record.repo}/${record.change}`;
-  if (startIfStopped(setup, named, container)) {
-    listen(setup, container, record.ports ?? []);
+  const started = startIfStopped(setup, named, container);
+  if (started) listen(setup, container, record.ports ?? []);
+  const sessionless = !started && setup.runtime.output(container, ['harness-omp-alive', '0']) !== '';
+  if (started || sessionless) {
     step(setup, `restarting omp ${record.tools.omp} on its session`);
     runtime.stream(container, ['harness-session', record.session, toolsDir(record.tools)]);
     ompRunning(setup, id, container);
