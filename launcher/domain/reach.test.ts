@@ -39,6 +39,10 @@ describe('refusedHosts', () => {
     assert.deepEqual(refusedHosts(log([1, '10.0.0.1'], [2, 'a_b.com'], [3, 'host.docker.internal'], [4, 'one.com']), [], 5), ['one.com']);
   });
 
+  it('leaves out the catalog omp fetches at every start', () => {
+    assert.deepEqual(refusedHosts(log([1, 'catalog.stencil.so'], [2, 'one.com']), [], 5), ['one.com']);
+  });
+
   it('keeps the latest twenty of a flood', () => {
     const hosts = refusedHosts(log(...Array.from({ length: 500 }, (_, n): [number, string] => [n, `h${n}.com`])), [], 500);
     assert.deepEqual([hosts.length, hosts[0]], [20, 'h499.com']);

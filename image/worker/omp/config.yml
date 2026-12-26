@@ -8,6 +8,13 @@ disabledProviders:
   - ollama
   - lm-studio
   - llama.cpp
+  # omp asks these for their model lists at startup, even without a key, and workers reach models through the gateway
+  - alibaba-coding-plan
+  - charm-hyper
+  - commandcode
+  - kilo
+  - venice
+  - zenmux
 startup:
   setupWizard: false
 update:

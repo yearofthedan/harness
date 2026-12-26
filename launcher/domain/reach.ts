@@ -2,6 +2,8 @@ type Refusal = { at: number; host: string };
 
 const recentMs = 24 * 60 * 60_000;
 const shownHosts = 20;
+// omp fetches its model catalog at every start and works without it, so a card does not offer it
+const neverOffered = ['catalog.stencil.so'];
 
 const hostPattern = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -34,5 +36,5 @@ const refusal = (line: string): Refusal[] => {
 export const refusedHosts = (log: string, allowed: string[], now: number): string[] => {
   const hosts = log.split('\n').flatMap(refusal).filter(({ at }) => now - at < recentMs)
     .sort((a, b) => b.at - a.at).map(({ host }) => host);
-  return [...new Set(hosts)].filter((host) => !allowed.includes(host) && allowable(host)).slice(0, shownHosts);
+  return [...new Set(hosts)].filter((host) => !allowed.includes(host) && !neverOffered.includes(host) && allowable(host)).slice(0, shownHosts);
 };

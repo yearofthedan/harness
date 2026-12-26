@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "harness-worker",
-      "description": "Lets a harness worker ask the host to ship its branch, and keeps its lessons in the folder it shares with the host",
+      "description": "Lets a harness worker ask the host to ship its branch, and keeps its lessons in the folder it shares with the host, and tells it which hosts it can reach",
       "source": "./plugin"
     }
   ]
