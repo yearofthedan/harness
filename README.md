@@ -10,7 +10,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 | Part | Runs | Holds |
 | --- | --- | --- |
 | Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the Ponytail, snippets and harness plugins, its own gateway token |
-| `harness-proxy` | Container on `harness` and the default network | Proxy on 8888 that tunnels HTTPS to the npm registry, and to the hosts [allowed for the worker that asks](#a-workers-own-hosts) |
+| `harness-proxy` | Container on `harness` and the default network | Proxy on 8888 that tunnels HTTPS to the hosts in `image/proxy/allow`, and to the hosts [allowed for the worker that asks](#a-workers-own-hosts) |
 | `harness-<repo>-<change>-port-<port>`, one per forwarded port | Container on `harness` and the default network | Publishes the worker's port on the Mac's 127.0.0.1 |
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
 | `omp auth-broker` | Host, on 127.0.0.1:8765 | Provider accounts, OAuth refresh |
@@ -251,8 +251,11 @@ storage host, a stranger can do both. The dashboard warns when a worker with hos
 Workers can also reach each other, so one worker can use another's hosts if both cooperate.
 
 A card lists the latest hosts the proxy refused its worker in the last day, up to 20, each with a button that allows it. The agent
-chooses which hosts it asks for, so read a name before you allow it. omp tries some hosts of its own when it starts, and works
-without them.
+chooses which hosts it asks for, so read a name before you allow it. A card leaves out `catalog.stencil.so`, omp's model
+catalog, which omp asks for at every start and works without; the refused log still lists it.
+
+The [`network-note`](plugin/extensions/network-note.ts) extension tells each agent that other hosts are refused, and to ask
+you for one its task needs.
 
 The proxy is [Smokescreen](https://github.com/stripe/smokescreen), Stripe's proxy for outgoing traffic. The Go code in
 [`image/proxy`](image/proxy) tells it which worker is asking, by the worker's address on the `harness` network, and which hosts that
