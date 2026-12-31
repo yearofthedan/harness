@@ -64,6 +64,18 @@ checkout volume and `~/.omp` (token, sessions, lessons) come along.
 When omp exits right after it starts, `start` and `refresh` print what it left in its tmux pane, which stays open for
 `attach`.
 
+## Images and the mouse
+
+`harness attach` shows images inline in [Ghostty](https://ghostty.org) or kitty. omp is told to send kitty graphics
+whatever terminal attaches, so another one shows blank space or stray characters where an image belongs.
+
+A click in a worker's main session goes to omp. Shift+drag selects text with your terminal, and the trackpad scrolls
+tmux's history.
+
+For images, the worker's tmux passes escape sequences through, so anything running in an attached worker can send your
+terminal what tmux would otherwise drop. A worker can write your clipboard with or without this, since tmux forwards
+that itself. Ghostty allows it without asking; `clipboard-write = ask` in its config makes it ask first.
+
 ## A repo's environment
 
 A repo describes its environment in a standard `.devcontainer/devcontainer.json`, which VS Code, Codespaces and other
