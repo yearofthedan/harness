@@ -19,3 +19,5 @@ startup:
   setupWizard: false
 update:
   auto: false
+tui:
+  mouse: true
