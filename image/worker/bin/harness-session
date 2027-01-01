@@ -18,7 +18,7 @@ plugin() {
 
 plugin snippets dev-skills@snippets
 plugin snippets dev-mainline@snippets
-# shortcut: replaces a copy installed from the snippets marketplace, remove when no worker lists harness-worker@snippets
+# simplified: replaces a copy installed from the snippets marketplace; upgrade when no worker lists harness-worker@snippets
 if omp plugin list --json | grep -qF '"harness-worker@snippets"'; then
   omp plugin uninstall harness-worker@snippets
 fi
