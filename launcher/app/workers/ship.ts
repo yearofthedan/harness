@@ -40,7 +40,7 @@ const passes = (setup: Setup, id: string, checkout: string, commit: string, repo
     const environment = environmentAt(setup, checkout, commit, repo);
     runtime.remove(runner);
     runtime.startRunner(runner, environment.image);
-    runtime.exec(runner, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
+    runtime.exec(runner, ['tar', '-x', '-C', '/work'], pack(setup, checkout));
     return environment.postCreate.every((command) => {
       step(setup, `postCreateCommand: ${shown(command)}`);
       return runtime.passes(runner, argv(command));

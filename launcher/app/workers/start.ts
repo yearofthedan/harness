@@ -39,7 +39,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
       step(setup, `starting worker ${container} at ${base.slice(0, 7)}`);
       runs.makeRunFolders(changeId);
       runtime.startWorker(container, id, environment.image, mounts(setup, changeId));
-      runtime.exec(container, ['tar', '-x', '--warning=no-unknown-keyword', '-C', '/work'], pack(setup, checkout));
+      runtime.exec(container, ['tar', '-x', '-C', '/work'], pack(setup, checkout));
       commitAs(setup, container, author);
       runtime.exec(container, ['sh', '-c', 'mkdir -p "$HOME/.omp/agent" && cat > "$HOME/.omp/agent/models.yml"'], modelsFile(setup, token));
       postCreate(setup, container, environment);
