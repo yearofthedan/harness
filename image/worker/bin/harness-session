@@ -23,13 +23,6 @@ if omp plugin list --json | grep -qF '"harness-worker@snippets"'; then
   omp plugin uninstall harness-worker@snippets
 fi
 plugin harness harness-worker@harness
-# shortcut: uninstalls Ponytail, which older workers were given, from an omp home kept across a refresh, remove when no worker lists ponytail@ponytail
-if omp plugin list --json | grep -qF '"ponytail@ponytail"'; then
-  omp plugin uninstall ponytail@ponytail
-fi
-if omp plugin marketplace list | grep -qF "$HOME/ponytail"; then
-  omp plugin marketplace remove ponytail
-fi
 cd /work
 tmux kill-session -t omp 2>/dev/null || true
 # workaround: tmux 3.5a exits 1 on a create right after the kill above; remove when a create here stops failing
