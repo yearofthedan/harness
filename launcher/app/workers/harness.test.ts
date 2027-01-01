@@ -835,7 +835,7 @@ describe('workers', () => {
     assert.equal(h.workers()[0]?.oomKilled, false);
     runtime.killed.add('harness-repo-a');
     assert.equal(h.workers()[0]?.oomKilled, true);
-    assert.match(h.list()[0] ?? '', /killed for lack of memory; give the container runtime more memory/);
+    assert.match(h.list()[0] ?? '', /killed for lack of memory; the worker reached its memory limit or the container runtime ran out/);
   });
 });
 
@@ -889,7 +889,7 @@ describe('a stopped worker', () => {
     const { h, runtime, said } = stopped();
     runtime.killed.add('harness-repo-a');
     h.attach('a');
-    assert.ok(said.includes('repo/a: a process was killed for lack of memory; give the container runtime more memory'));
+    assert.ok(said.includes('repo/a: a process was killed for lack of memory; the worker reached its memory limit or the container runtime ran out, so check for processes the worker left running'));
   });
 
   it('attach starts it, then omp on the same session, then attaches', () => {

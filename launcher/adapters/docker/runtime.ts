@@ -12,6 +12,7 @@ const caches = ['harness-pnpm-store:/pnpm-store', 'harness-pnpm-cache:/pnpm-cach
 const label = 'harness.change';
 const relayLabel = 'harness.relay';
 export const confined = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--init'];
+const workerMemory = ['--memory', '5g'];
 const versionLabel = 'harness.version';
 
 type Screen = { isTTY?: boolean; write(text: string): unknown };
@@ -127,12 +128,12 @@ export const docker = (commands: Commands, screen: Screen = process.stdout): Run
   startWorker(container, change, image, mounts) {
     commands.run('docker', ['volume', 'create', container]);
     commands.run('docker', ['run', '-d', '--name', container, '--label', `${label}=${change}`, '--network', network,
-      '-v', `${container}:/work`, ...[tools, ...caches, ...mounts].flatMap((mount) => ['-v', mount]), ...confined,
+      '-v', `${container}:/work`, ...[tools, ...caches, ...mounts].flatMap((mount) => ['-v', mount]), ...confined, ...workerMemory,
       image, 'sleep', 'infinity']);
   },
   startRunner(container, image) {
     commands.run('docker', ['run', '-d', '--name', container, '--network', network,
-      ...caches.flatMap((mount) => ['-v', mount]), ...confined, image, 'sleep', 'infinity']);
+      ...caches.flatMap((mount) => ['-v', mount]), ...confined, ...workerMemory, image, 'sleep', 'infinity']);
   },
   start(container) {
     commands.run('docker', ['start', container], { quiet: true });

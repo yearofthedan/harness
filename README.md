@@ -142,6 +142,8 @@ dashboard mark one built on an older harness layer, and `refresh` moves it. `ref
 default environment's worker image, so it builds that image when it is missing; a failed build leaves the worker as it
 was. The gateway moves onto the new image at the next `gateway up`, `start` or `dashboard`. `harness list` and the
 dashboard also mark a worker that lost a process for lack of memory, and one whose container has stopped.
+Each worker, and each throwaway runner that checks a change, may use up to 5 GiB of memory, so one that runs away loses
+its own processes before it starves the others.
 
 `harness upgrade` pulls the harness's own checkout (fast-forward only) and then does the same catch-up.
 

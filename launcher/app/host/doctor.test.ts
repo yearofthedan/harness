@@ -27,7 +27,7 @@ describe('doctor', () => {
 
   it('names the workers that lost a process for lack of memory', async () => {
     assert.deepEqual(await failures({ ...healthy(), oomKilledWorkers: () => ['repo/a', 'repo/b'] }),
-      ['repo/a, repo/b: a process was killed for lack of memory; give the container runtime more memory']);
+      ['repo/a, repo/b: a process was killed for lack of memory; the worker reached its memory limit or the container runtime ran out, so check for processes the worker left running']);
   });
 
   it('fails when the devcontainer CLI does not run', async () => {

@@ -77,6 +77,15 @@ describe('startWorker and startRunner', () => {
     runtime.startRunner('harness-verify-repo-a', 'harness-worker:abc');
     assert.deepEqual(volumes(calls.at(-1)), ['harness-pnpm-store:/pnpm-store', 'harness-pnpm-cache:/pnpm-cache', 'harness-corepack:/corepack']);
   });
+
+  it('limits the memory of a worker and a verify runner, so that one cannot starve the others', () => {
+    const { calls, runtime } = runs();
+    runtime.startWorker('harness-repo-a', 'repo/a', 'harness-worker:abc', []);
+    const worker = calls.at(-1)?.join(' ') ?? '';
+    runtime.startRunner('harness-verify-repo-a', 'harness-worker:abc');
+    const runner = calls.at(-1)?.join(' ') ?? '';
+    for (const args of [worker, runner]) assert.match(args, / --memory 5g .*harness-worker:abc sleep infinity$/);
+  });
 });
 
 describe('attach', () => {
