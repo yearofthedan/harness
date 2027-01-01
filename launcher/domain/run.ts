@@ -1,4 +1,4 @@
-export type Tools = { omp: string; bun: string; ponytail: string; snippets: string; harness: string };
+export type Tools = { omp: string; bun: string; snippets: string; harness: string };
 
 // shortcut: harness is optional for records written without it, use Tools when every run.json under ~/.harness/runs has it
 export type RecordedTools = Omit<Tools, 'harness'> & { harness?: string };

@@ -22,7 +22,7 @@ export const start = (setup: Setup, source: RepoSource, options: StartOptions = 
   step(setup, `${git.hasMirror(repo) ? 'fetching' : 'cloning'} the mirror of ${repo}`);
   const mirrorPath = git.fetchMirror(repo, options.from ?? source.from);
   const base = git.commitOf(mirrorPath, options.base ?? 'main');
-  step(setup, 'resolving omp, Bun, Ponytail and snippets versions');
+  step(setup, 'resolving omp, Bun and snippets versions');
   const tools = setup.tools();
   const session = randomUUID();
   const container = containerOf(changeId);

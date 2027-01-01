@@ -108,7 +108,6 @@ const workerImage = { ref: environment.defaultImage, ensure: environment.ensureD
 const wanted: Omit<Tools, 'harness'> = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'tools.json'), 'utf8'));
 type FetchedPlugin = Exclude<Plugin, 'harness'>;
 const sources: Record<FetchedPlugin, { url: string; paths: string[] }> = {
-  ponytail: { url: 'https://github.com/DietrichGebert/ponytail', paths: [] },
   snippets: { url: 'https://github.com/yearofthedan/snippets', paths: ['.claude-plugin', 'plugins'] },
 };
 const mirror = (plugin: FetchedPlugin) => join(home, 'tools', `${plugin}.git`);
@@ -131,7 +130,6 @@ const commit = (plugin: FetchedPlugin, version: string): string => {
 const tools = (): Tools => ({
   omp: npmVersion('@oh-my-pi/pi-coding-agent', wanted.omp),
   bun: npmVersion('bun', wanted.bun),
-  ponytail: commit('ponytail', wanted.ponytail),
   snippets: commit('snippets', wanted.snippets),
   harness: read('git', ['-C', root, 'rev-parse', 'HEAD']),
 });

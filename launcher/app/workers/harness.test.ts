@@ -183,8 +183,8 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
   const runtime = localRuntime(root);
   const said: string[] = [];
   const home = join(root, 'home');
-  const current = { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' };
-  const plugin = join(root, 'ponytail');
+  const current = { omp: '19.5.0', bun: '1.4.5', snippets: 'fed4321cba', harness: '9876abc54' };
+  const plugin = join(root, 'plugin');
   mkdirSync(plugin);
   writeFileSync(join(plugin, 'marketplace.json'), '{}');
   const environment = {
@@ -307,14 +307,13 @@ describe('start', () => {
     assert.deepEqual(runtime.installs, [['harness-tools', '1.4.5', '19.5.0']]);
     assert.equal(runtime.sessions[0]?.[1], 'omp-19.5.0-bun-1.4.5');
     const record = JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8'));
-    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' });
+    assert.deepEqual(record.tools, { omp: '19.5.0', bun: '1.4.5', snippets: 'fed4321cba', harness: '9876abc54' });
   });
 
-  it('puts the Ponytail, snippets and harness plugins into the worker', () => {
+  it('puts the snippets and harness plugins into the worker', () => {
     const { h, remote, runtime } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     const home = join(runtime.containers.get('harness-repo-a') ?? '', 'home');
-    assert.ok(existsSync(join(home, 'ponytail/marketplace.json')));
     assert.ok(existsSync(join(home, 'snippets/marketplace.json')));
     assert.ok(existsSync(join(home, 'harness/marketplace.json')));
   });
@@ -342,13 +341,13 @@ describe('start', () => {
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });
     assert.deepEqual(said.filter((line) => line.startsWith('…')).map((line) => line.replace(/[0-9a-f]{7}$/, '<base>')), [
       '… cloning the mirror of repo',
-      '… resolving omp, Bun, Ponytail and snippets versions',
+      '… resolving omp, Bun and snippets versions',
       '… building the environment of repo at <base>',
       '… starting worker harness-repo-a at <base>',
       '… the worker commits as Dan <dan@example.com>',
       '… postCreateCommand: true',
       '… omp 19.5.0 and bun 1.4.5 (installed once per version pair)',
-      '… Ponytail, snippets and harness plugins, then omp in tmux',
+      '… snippets and harness plugins, then omp in tmux',
       '… checking omp stays up',
     ]);
   });

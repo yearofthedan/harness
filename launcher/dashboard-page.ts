@@ -28,9 +28,9 @@ const shownRequests = 5;
 const shownLines = 8;
 
 const shortTools = (worker: Worker) => {
-  const { omp, bun, ponytail, snippets, harness } = worker.tools;
+  const { omp, bun, snippets, harness } = worker.tools;
   const refreshes = worker.toolHistory.length - 1;
-  return [`omp ${omp}`, `bun ${bun}`, `ponytail ${ponytail.slice(0, 7)}`, `snippets ${snippets.slice(0, 7)}`,
+  return [`omp ${omp}`, `bun ${bun}`, `snippets ${snippets.slice(0, 7)}`,
     ...(harness === undefined ? [] : [`harness ${harness.slice(0, 7)}`]),
     ...(refreshes > 0 ? [`refreshed ${refreshes}×`] : [])].map(escape).join(' · ');
 };

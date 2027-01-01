@@ -26,7 +26,7 @@ export const refresh = (setup: Setup, id: string) => {
   }
   postCreate(setup, container, environment);
   const ports = forward(setup, name, container, environment.forwardPorts, record.ports);
-  step(setup, 'resolving omp, Bun, Ponytail and snippets versions');
+  step(setup, 'resolving omp, Bun and snippets versions');
   const tools = setup.tools();
   const delivered = deliver(setup, container, tools, record.session);
   save({ ...record, image, layer: setup.layer, ...delivered, ports, tools, toolHistory: [...record.toolHistory, tools] });
