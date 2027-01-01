@@ -4,6 +4,7 @@ import type { Activity } from './domain/activity.js';
 import type { SessionTail } from './domain/session.ts';
 import type { LessonInbox } from './domain/lessons.ts';
 import { dashboard, type Request } from './dashboard.ts';
+import { script } from './dashboard-shell.ts';
 import type { Worker } from './app/workers/harness.ts';
 
 const tools = { omp: '19.6.1', bun: '1.4.5', snippets: 'fed4321cba', harness: '9876abc54' };
@@ -295,5 +296,44 @@ describe('dashboard', () => {
     assert.equal((await sent({ token: 'secret', repo: 'elsewhere', on: '1' })).status, 400);
     assert.equal((await sent({ token: '', repo: 'snippets', on: '1' })).status, 403);
     assert.deepEqual(switched, [['snippets', true], ['warp', false]]);
+  });
+});
+
+describe('the page script', () => {
+  const page = (kept: Record<string, string> = {}) => {
+    const stored = new Map(Object.entries(kept));
+    const clicks: (() => void)[] = [];
+    const fold = { id: 'run-1', open: false, querySelector: () => ({ addEventListener: (_: string, clicked: () => void) => clicks.push(clicked) }) };
+    const state = { menuOpen: false, selecting: false, reloads: 0, tick: () => {} };
+    const browser = {
+      document: { querySelector: () => state.menuOpen ? {} : null, querySelectorAll: () => [fold] },
+      sessionStorage: { getItem: (id: string) => stored.get(id) ?? null, setItem: (id: string, value: string) => stored.set(id, value) },
+      addEventListener: () => {},
+      setInterval: (tick: () => void) => { state.tick = tick; },
+      getSelection: () => ({ isCollapsed: !state.selecting }),
+      location: { reload: () => { state.reloads += 1; } },
+    };
+    new Function(...Object.keys(browser), script(3).replace(/<\/?script>/g, ''))(...Object.values(browser));
+    return { state, fold, stored, click: () => clicks.forEach((clicked) => clicked()) };
+  };
+
+  it('reloads, but not under an open menu or a text selection', () => {
+    const { state } = page();
+    state.menuOpen = true;
+    state.tick();
+    state.menuOpen = false;
+    state.selecting = true;
+    state.tick();
+    assert.equal(state.reloads, 0);
+    state.selecting = false;
+    state.tick();
+    assert.equal(state.reloads, 1);
+  });
+
+  it('keeps each block that folds as the reader left it', () => {
+    const { fold, stored, click } = page({ 'run-1': 'open' });
+    assert.equal(fold.open, true);
+    click();
+    assert.equal(stored.get('run-1'), 'closed');
   });
 });

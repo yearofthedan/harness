@@ -19,7 +19,6 @@ const holder = (lock: string): number | undefined => {
   }
 };
 
-// One ship at a time per change: two would share the change's verify container and candidate bundle.
 export const holdingShipLock = <T>(dir: string, id: string, work: () => T): T => {
   const lock = join(dir, 'ship.lock');
   const take = () => writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' });

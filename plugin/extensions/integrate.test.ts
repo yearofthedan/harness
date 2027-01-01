@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import integrate, { answerLine, deliveredList, type Extension, type Folders, newAnswers, sendRequest } from './integrate.ts';
+import integrate, { answerLine, deliveredList, type Extension, type Folders, sendRequest, undeliveredAnswers } from './integrate.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
@@ -14,7 +14,6 @@ const commit = (cwd: string, file: string, text: string) => {
   git(cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `change ${file}`);
 };
 
-// A mirror with one commit on main, a worker checkout cloned from it, and request folders with a fresh heartbeat.
 const worker = () => {
   const root = mkdtempSync(join(tmpdir(), 'integrate-'));
   const seed = join(root, 'seed');
@@ -131,11 +130,11 @@ describe('an answer', () => {
     for (const n of [2, 1, 10]) writeFileSync(join(root, `${n}.json`), '{}\n');
     writeFileSync(join(root, '3.json.tmp'), '{}\n');
     const delivered = deliveredList(join(root, 'agent', 'delivered.json'));
-    assert.deepEqual(newAnswers(root, delivered.read()), [1, 2, 10]);
+    assert.deepEqual(undeliveredAnswers(root, delivered.read()), [1, 2, 10]);
     delivered.add(2);
     delivered.add(2);
     assert.deepEqual(delivered.read(), [2]);
-    assert.deepEqual(newAnswers(root, delivered.read()), [1, 10]);
+    assert.deepEqual(undeliveredAnswers(root, delivered.read()), [1, 10]);
   });
 });
 

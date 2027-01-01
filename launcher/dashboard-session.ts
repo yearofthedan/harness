@@ -2,7 +2,6 @@ import type { Worker } from './app/workers/harness.ts';
 import type { SessionTail } from './domain/session.ts';
 import { escape } from './dashboard-shell.ts';
 
-// An agent whose ship request is unanswered has ended its turn to wait for the host, not for you.
 export const waitsForYou = (worker: Worker, tail: SessionTail | undefined): boolean =>
   worker.state === 'running' && tail?.waiting === true && worker.requests.every((asked) => asked.answer !== undefined);
 

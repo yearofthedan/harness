@@ -37,7 +37,6 @@ export const clearRequestLog = (dir: string, n: number): string => {
   return log;
 };
 
-// The page shows only the tail, so a long check log stays small; undefined before ship starts the request.
 export const requestOutput = (dir: string, n: number): string | undefined => {
   const log = requestLog(dir, n);
   if (!existsSync(log)) return undefined;

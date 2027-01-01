@@ -12,7 +12,6 @@ const autoShipRepos = (home: string): string[] => {
 
 const repoName = /^[a-z0-9][a-z0-9._-]*$/;
 
-// The file is also edited by hand, so a switch keeps its other lines and comments as written.
 const setAutoShip = (home: string, repo: string, on: boolean) => {
   if (!repoName.test(repo)) throw new Error(`${repo} is not a repo name`);
   const file = autoShipFile(home);

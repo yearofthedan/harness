@@ -67,7 +67,6 @@ pre{margin:.5rem 0;padding:.75rem 1rem;border-left:5px solid var(--amber);backgr
 line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps{margin:.5rem 0;padding:0;list-style:none}`;
 
-// Reloads the page, but not under an open menu or a text selection, and keeps each block that folds as the reader left it.
 export const script = (seconds: number) => `<script>
 const menu = () => document.querySelector('.menu[open]');
 for (const run of document.querySelectorAll('.run,.session,.refused')) {

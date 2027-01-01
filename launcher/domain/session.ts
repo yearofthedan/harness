@@ -36,14 +36,12 @@ const items = (value: unknown): Record<string, unknown>[] =>
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 
-// omp's `ask` takes an HTML form; what it says without its tags reads as the question and its options.
-const formText = (html: unknown) =>
+const askFormText = (html: unknown) =>
   textOf(textOf(html)?.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => entities[name] ?? ''));
 
-// What a call is for: a question, the agents it starts, the intent omp records with it, or its plainest argument.
 const purpose = ({ intent, arguments: given = {} }: Part) => {
   const started = items(given.tasks).flatMap((task) => textOf(task.name) ?? textOf(task.task) ?? []);
-  return formText(given.html) ?? textOf(started.join(', ')) ?? textOf(intent)
+  return askFormText(given.html) ?? textOf(started.join(', ')) ?? textOf(intent)
     ?? ['i', 'title', 'name', 'command', 'path', 'file_path', 'pattern', 'query', 'url', 'task'].map((key) => textOf(given[key])).find(Boolean);
 };
 
@@ -65,8 +63,6 @@ const lines = (message: Message): string[] => {
 
 type Turn = 'yours' | 'working' | 'exited';
 
-// Reads whose turn it is from `<pane_dead> <pane_title>`. omp titles its pane `π > label` on your turn and `π ! label` when blocked
-// on you, with a spinner there while it, a subagent or a background command works. Undefined when omp shows no state.
 export const turnOf = (pane: string): Turn | undefined => {
   if (pane.startsWith('1')) return 'exited';
   const mark = /^0 [^\s:]+ (\S)( |$)/.exec(pane)?.[1];
@@ -76,7 +72,6 @@ export const turnOf = (pane: string): Turn | undefined => {
 
 const ended = (message: Message) => message.role === 'assistant' && calls(message).length === 0;
 
-// What the session alone can tell: omp's `ask` tool holds the turn open while it waits for an answer.
 const seemsYours = (message: Message) => ended(message) || calls(message).some((call) => call.name === 'ask');
 
 const read = (text: string) => {
@@ -88,21 +83,18 @@ const read = (text: string) => {
 const callsLast = (messages: Message[], name: string) =>
   calls(messages.findLast(({ role }) => role !== 'toolResult') ?? {}).some((call) => call.name === name);
 
-// The latest step of a subagent still at work. One that ended its turn or handed over its result with `yield` is not.
-const step = (subagent: string) => {
+const stepStillAtWork = (subagent: string) => {
   const { title = 'subagent', messages, last } = read(subagent);
   if (last === undefined || ended(last) || callsLast(messages, 'yield')) return [];
   const latest = messages.filter(({ role }) => role === 'assistant').flatMap(lines).at(-1) ?? 'starting';
   return [{ line: cut(`… ${title} ${latest}`, callLength), at: last.at }];
 };
 
-// Reads the ends of an omp session file and of its subagents', skipping any line it cannot parse. Undefined when the session holds
-// no message.
 export const sessionTail = (text: string, turn?: Turn, subagents: string[] = []): SessionTail | undefined => {
   const { title, messages, last } = read(text);
   if (last === undefined) return undefined;
   const waiting = turn === undefined ? seemsYours(last) : turn !== 'working';
-  const steps = !waiting && (ended(last) || callsLast(messages, 'wait')) ? subagents.flatMap(step) : undefined;
+  const steps = !waiting && (ended(last) || callsLast(messages, 'wait')) ? subagents.flatMap(stepStillAtWork) : undefined;
   const idle = steps?.length === 0 ? ['… waiting for a subagent or background command'] : (steps ?? []).map(({ line }) => line);
   return {
     ...(title ? { title: short(title) } : {}),

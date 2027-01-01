@@ -153,8 +153,6 @@ export const retire = (setup: Setup, id: string) => {
 
 const shippedOrNothing = (outcome: Outcome) => outcome.result === 'shipped' || outcome.result === 'nothing';
 
-// An attempt that throws is answered `failed` like a failed check, so the worker hears why instead of waiting, and
-// repeated errors leave it stuck.
 const shipHeadOrFail = (setup: Setup, id: string, head: string, branch?: string): Outcome => {
   try {
     return shipHead(setup, id, head, branch);

@@ -28,7 +28,6 @@ export const watchControl = (host: WatchHost, list: AutoShipList, say: (line: st
   return {
     running,
 
-    // Two watchers would race for the same requests, and the one the ship lock refuses leaves it to wait a minute.
     refuseSecond(pid: number) {
       const other = running();
       if (other !== undefined && other !== pid) {

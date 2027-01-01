@@ -3,9 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-// The `integrate` tool writes the ship requests that ../../README.md's "Shipping from the worker" describes.
-// Answers reach the session as messages; only a `done` request waits for its own answer.
-
 type Answer = { result?: string; reason?: string; commit?: string; by?: number };
 type Text = { type: 'text'; text: string };
 type ToolResult = { content: Text[]; details: Record<string, unknown> };
@@ -30,8 +27,8 @@ export type Folders = { outbox: string; inbox: string };
 
 export const harnessFolders: Folders = { outbox: '/harness/out', inbox: '/harness/in' };
 
-// The watcher rewrites its heartbeat every 10 seconds, so three missed beats mean it has stopped.
-const watcherSilentAfterMs = 30_000;
+const watcherHeartbeatMs = 10_000;
+const watcherSilentAfterMs = 3 * watcherHeartbeatMs;
 
 const numbered = (folder: string, extension: string): number[] => existsSync(folder)
   ? readdirSync(folder).map((name) => new RegExp(`^(\\d+)\\.${extension}$`).exec(name)?.[1]).filter((n) => n !== undefined).map(Number)
@@ -51,7 +48,6 @@ export const watcherAnswering = (folders: Folders, now: number): boolean => {
 
 export type Sent = { sent: true; n: number; commits: number } | { sent: false; text: string };
 
-// Rebases the checkout and writes the next numbered request. When it sends nothing, the result holds what the agent is told instead.
 export const sendRequest = (cwd: string, folders: Folders, done: boolean, now: number): Sent => {
   if (!existsSync(folders.outbox)) {
     return { sent: false, text: `This checkout is not in a harness worker (${folders.outbox} is missing), so integrate cannot ship it.` };
@@ -89,7 +85,6 @@ export const sendRequest = (cwd: string, folders: Folders, done: boolean, now: n
   return { sent: true, n, commits };
 };
 
-// The line that tells the agent about an answer, or undefined for an answer it needs no word about, such as `carried`.
 export const answerLine = (n: number, answer: Answer, inbox: string): string | undefined => {
   const log = join(inbox, `${n}.log`);
   switch (answer.result) {
@@ -112,11 +107,9 @@ export const answerLine = (n: number, answer: Answer, inbox: string): string | u
 
 const readAnswer = (inbox: string, n: number): Answer => JSON.parse(readFileSync(join(inbox, `${n}.json`), 'utf8')) as Answer;
 
-// Answers in the inbox that the delivered list does not name yet, oldest first.
-export const newAnswers = (inbox: string, delivered: number[]): number[] =>
+export const undeliveredAnswers = (inbox: string, delivered: number[]): number[] =>
   numbered(inbox, 'json').filter((n) => !delivered.includes(n)).sort((a, b) => a - b);
 
-// Records which answers reached the session in a file in the agent directory, so an omp restart does not deliver them again.
 export const deliveredList = (file: string) => ({
   read: (): number[] => existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as number[]) : [],
   add(n: number) {
@@ -168,7 +161,7 @@ export default function integrate(pi: Extension, { folders, pollMs }: Options = 
   pi.on('session_start', (_event, context) => {
     if (context.agent?.kind === 'sub' || !existsSync(folders.inbox)) return;
     poll = setInterval(() => {
-      for (const n of newAnswers(folders.inbox, delivered.read()).filter((n) => !waiting.has(n))) {
+      for (const n of undeliveredAnswers(folders.inbox, delivered.read()).filter((n) => !waiting.has(n))) {
         let answer: Answer;
         try {
           answer = readAnswer(folders.inbox, n);

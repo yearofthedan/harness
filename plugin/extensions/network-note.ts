@@ -1,6 +1,3 @@
-// Tells the agent what the proxy that ../../README.md's "A worker's own hosts" describes does, since a refused request
-// says little more than 403.
-
 export const note = `## Network
 
 This worker reaches the internet only over HTTPS through the harness proxy, and only the few hosts every worker may

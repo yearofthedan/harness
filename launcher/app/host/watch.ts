@@ -81,8 +81,6 @@ const shipAndReport = ({ runs, ship, say, notify }: WatchSetup, { id: changeId, 
   });
 };
 
-// A request that ended without an answer waits a minute before its next try, so a ship that keeps failing to start
-// doesn't rerun every 10-second pass.
 const unansweredRetries = (now: () => number) => {
   const retryAt = new Map<string, number>();
   return {

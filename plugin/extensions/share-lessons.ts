@@ -2,8 +2,6 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFile
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-// Keeps the worker's lessons in the shared folder that ../../README.md's "The shared folder" describes.
-
 export const harnessShared = '/harness/shared';
 
 export const shareLessons = (agentDirectory: string, shared: string): void => {
