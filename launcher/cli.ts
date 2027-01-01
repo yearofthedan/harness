@@ -207,7 +207,7 @@ const h = harness({
   settings: workerSettings,
   identity: hostIdentity,
   environment,
-  workerImage: workerImage.ref,
+  workerImage,
   layer: layer.ref.split(':')[1] ?? '',
   proxyImage: proxyImage.ref,
   confirm,

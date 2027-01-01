@@ -30,7 +30,7 @@ export type Setup = {
     check(workspace: string, repo: string): CheckedEnvironment;
     build(workspace: string, repo: string, checked: CheckedEnvironment): Environment;
   };
-  workerImage: string;
+  workerImage: { ref: string; ensure(): boolean };
   layer: string;
   proxyImage: string;
   confirm: (question: string) => boolean;

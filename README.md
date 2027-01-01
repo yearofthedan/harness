@@ -138,8 +138,10 @@ with the first 12 characters of its environment image's id and the harness layer
 `harness-worker-warp:8d01c2f4aa93-5be07a1c9e24`. `gateway up`, `start`, `allow` and `dashboard` build an image that is missing
 and replace a proxy or gateway container that runs an older image, or a gateway on another omp, and say what they did.
 The gateway runs on the default environment's worker image. Running workers are left alone: `harness list` and the
-dashboard mark one built on an older harness layer, and `refresh` moves it. They also mark a worker that lost a process
-for lack of memory, and one whose container has stopped.
+dashboard mark one built on an older harness layer, and `refresh` moves it. `refresh` installs omp and Bun through the
+default environment's worker image, so it builds that image when it is missing; a failed build leaves the worker as it
+was. The gateway moves onto the new image at the next `gateway up`, `start` or `dashboard`. `harness list` and the
+dashboard also mark a worker that lost a process for lack of memory, and one whose container has stopped.
 
 `harness upgrade` pulls the harness's own checkout (fast-forward only) and then does the same catch-up.
 

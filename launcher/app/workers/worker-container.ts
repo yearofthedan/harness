@@ -56,7 +56,7 @@ export const settingsDigest = (settings: string) => createHash('sha256').update(
 export const deliver = (setup: Setup, container: string, tools: Tools, session: string): { settings: string } => {
   const { runtime } = setup;
   step(setup, `omp ${tools.omp} and bun ${tools.bun} (installed once per version pair)`);
-  runtime.installTools(setup.workerImage, ['harness-tools', tools.bun, tools.omp]);
+  runtime.installTools(setup.workerImage.ref, ['harness-tools', tools.bun, tools.omp]);
   const unpack = (plugin: Plugin, ref: string) =>
     runtime.exec(container, ['sh', '-c', `rm -rf "$HOME/${plugin}" && mkdir -p "$HOME/${plugin}" && tar -x -C "$HOME/${plugin}"`],
       setup.archive(plugin, ref));

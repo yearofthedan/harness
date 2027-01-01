@@ -191,6 +191,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
     forwardPorts: [] as number[], postCreate: ['true'] as Command[], built: [] as string[], layer: 'layer1',
     refusal: undefined as string | undefined,
   };
+  const workerImage = { ref: 'worker', ensure: () => false };
   const h = harness({
     run,
     environment: {
@@ -217,7 +218,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
     reach: reachFiles(home),
     scratch: scratchFolders,
     models: ['anthropic/*', 'openrouter/*', 'anthropic/claude-x'],
-    workerImage: 'worker',
+    workerImage,
     proxyImage: 'proxy',
     confirm: () => answers.shift() ?? false,
     say: (line) => said.push(line),
@@ -228,7 +229,7 @@ const machine = (answers: boolean[] = [], objectFormat: 'sha1' | 'sha256' = 'sha
     git(work(change), 'commit', '--quiet', '-am', `edit for ${change}`);
   };
   return {
-    root, remote, runtime, said, home, h, work, commit, current, author, environment, settings, clients: join(home, 'gateway', 'clients.json'),
+    root, remote, runtime, said, home, h, work, commit, current, author, environment, workerImage, settings, clients: join(home, 'gateway', 'clients.json'),
   };
 };
 
@@ -1004,6 +1005,24 @@ describe('refresh onto a new image', () => {
     assert.match(readFileSync(join(container, 'home/.omp/agent/models.yml'), 'utf8'), /apiKey/);
     assert.equal(JSON.parse(readFileSync(join(home, 'runs/repo/a/run.json'), 'utf8')).image, 'sha256:newer-harness-worker-repo:env');
     assert.doesNotMatch(h.list()[0] ?? '', /old image/);
+  });
+
+  it('builds a missing worker image before it touches the container, so a failed build leaves the worker as it was', () => {
+    const { h, remote, runtime, said, workerImage } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const inContainer = join(runtime.containers.get('harness-repo-a') ?? '', 'home/only-in-this-container');
+    writeFileSync(inContainer, '');
+    runtime.image = 'sha256:newer';
+    workerImage.ensure = () => {
+      throw new Error('the build failed');
+    };
+    assert.throws(() => h.refresh('a'), /the build failed/);
+    assert.ok(existsSync(inContainer));
+    assert.equal(runtime.sessions.length, 1);
+    workerImage.ensure = () => true;
+    h.refresh('a');
+    assert.ok(said.includes('built worker'));
+    assert.equal(runtime.sessions.length, 2);
   });
 });
 

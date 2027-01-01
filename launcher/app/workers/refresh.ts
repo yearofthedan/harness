@@ -9,6 +9,7 @@ export const refresh = (setup: Setup, id: string) => {
   const { record, save, changeId, container } = load(setup, id);
   const name = `${record.repo}/${record.change}`;
   const author = requireIdentity(setup);
+  if (setup.workerImage.ensure()) setup.say(`built ${setup.workerImage.ref}`);
   startIfStopped(setup, name, container);
   commitAs(setup, container, author);
   step(setup, `fetching the mirror of ${record.repo}`);
