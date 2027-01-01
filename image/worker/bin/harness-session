@@ -18,10 +18,6 @@ plugin() {
 
 plugin snippets dev-skills@snippets
 plugin snippets dev-mainline@snippets
-# simplified: replaces a copy installed from the snippets marketplace; upgrade when no worker lists harness-worker@snippets
-if omp plugin list --json | grep -qF '"harness-worker@snippets"'; then
-  omp plugin uninstall harness-worker@snippets
-fi
 plugin harness harness-worker@harness
 cd /work
 tmux kill-session -t omp 2>/dev/null || true
