@@ -2,7 +2,6 @@ type Refusal = { at: number; host: string };
 
 const recentMs = 24 * 60 * 60_000;
 const shownHosts = 20;
-// omp fetches its model catalog at every start and works without it, so a card does not offer it
 const neverOffered = ['catalog.stencil.so'];
 
 const hostPattern = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;

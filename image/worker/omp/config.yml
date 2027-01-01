@@ -8,7 +8,7 @@ disabledProviders:
   - ollama
   - lm-studio
   - llama.cpp
-  # omp asks these for their model lists at startup, even without a key, and workers reach models through the gateway
+  # workaround: omp 19.8.14 asks these for their model lists at startup even without a key for them; remove when a worker with them enabled has none of their hosts in its refused log
   - alibaba-coding-plan
   - charm-hyper
   - commandcode

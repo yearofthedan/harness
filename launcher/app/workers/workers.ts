@@ -62,8 +62,6 @@ const sessionFiles = (setup: Setup, dir: string) =>
 
 export type Peek = { files: string[]; tail?: SessionTail };
 
-// Prints blocks parted by blank lines: omp's pane state and the session files, then the title line and latest messages of the
-// session written last, then those of each subagent it has run in the last half hour.
 const peekScript = `echo "omp $(tmux display-message -p -t omp '#{pane_dead} #{pane_title}' 2>/dev/null)"
 cd "$HOME/.omp/agent" 2>/dev/null || exit 0
 find sessions implement -mindepth 2 -maxdepth 2 -name '*.jsonl' 2>/dev/null

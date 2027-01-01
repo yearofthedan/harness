@@ -22,7 +22,7 @@ plugin harness harness-worker@harness
 cd /work
 tmux kill-session -t omp 2>/dev/null || true
 # workaround: tmux 3.5a exits 1 on a create right after the kill above; remove when a create here stops failing
-# omp starts with no terminal attached, so it cannot detect one that draws images and is told the format
+# workaround: omp 19.9.1 cannot tell that a terminal draws images when it starts with none attached; remove when `harness attach` shows images without PI_FORCE_IMAGE_PROTOCOL
 attempt=0
 until tmux new-session -d -s omp -c /work -e "PATH=$PATH" -e PI_FORCE_IMAGE_PROTOCOL=kitty omp --config /opt/harness/omp/config.yml --session-id "$session"; do
   attempt=$((attempt + 1))

@@ -811,6 +811,24 @@ describe('workers', () => {
     assert.deepEqual(h.peek('a'), { files: [] });
   });
 
+  it('tails the subagents that wrote in the last half hour', () => {
+    const { h, remote, runtime } = machine();
+    h.start({ repo: 'repo' }, { from: remote, name: 'a' });
+    const sessions = join(runtime.containers.get('harness-repo-a') ?? '', 'home/.omp/agent/sessions/--work--');
+    mkdirSync(join(sessions, '2026_abc'), { recursive: true });
+    const write = (file: string, title: string, content: Record<string, unknown>[], minutesAgo: number) => {
+      const message = { type: 'message', timestamp: '2026-12-24T03:41:40Z', message: { role: 'assistant', content } };
+      writeFileSync(join(sessions, file), [{ type: 'title', title }, message].map((line) => JSON.stringify(line)).join('\n'));
+      const written = Date.now() / 1000 - minutesAgo * 60;
+      utimesSync(join(sessions, file), written, written);
+    };
+    const call = (name: string) => [{ type: 'toolCall', name, arguments: {} }];
+    write('2026_abc.jsonl', 'Main', call('wait'), 0);
+    write('2026_abc/Recent.jsonl', 'Recent', call('bash'), 20);
+    write('2026_abc/Stale.jsonl', 'Stale', call('bash'), 40);
+    assert.deepEqual(h.peek('a').tail?.events, ['… Recent → bash']);
+  });
+
   it('reports a worker that lost a process for lack of memory', () => {
     const { h, remote, runtime } = machine();
     h.start({ repo: 'repo' }, { from: remote, name: 'a' });

@@ -41,7 +41,6 @@ const roleLine = /^\s+(?:"([^"]+)"|'([^']+)'|([\w.-]+)):\s+(?:"([^"]*)"|'([^']*)
 
 const skipped = (line: string) => /^\s*(?:#.*)?$/.test(line);
 
-// Reads the block of `role: model` lines only, and gives undefined for modelRoles written any other way.
 export const modelRoles = (text: string): Record<string, string> | undefined => {
   const lines = text.split(/\r?\n/);
   const at = lines.findIndex((line) => /^modelRoles\s*:/.test(line));
