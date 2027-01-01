@@ -6,7 +6,7 @@ import type { LessonInbox } from './domain/lessons.ts';
 import { dashboard, type Request } from './dashboard.ts';
 import type { Worker } from './app/workers/harness.ts';
 
-const tools = { omp: '19.6.1', bun: '1.4.5', ponytail: 'abc1234def', snippets: 'fed4321cba', harness: '9876abc54' };
+const tools = { omp: '19.6.1', bun: '1.4.5', snippets: 'fed4321cba', harness: '9876abc54' };
 const ship = { at: '2026-12-17T09:21:40Z', head: 'h', target: 'main', main: 'm', result: 'shipped' as const, commit: 'e81f03a9' };
 const running: Worker = { id: 'warp/hopeful-otter', repo: 'warp', state: 'running', ships: [ship], requests: [], age: '2 hours ago', base: 'aaaaaaa1', tools, toolHistory: [tools, tools], oldImage: true, oldSettings: false, oomKilled: true, links: ['http://127.0.0.1:4173'], hosts: [], refused: [] };
 const stopped: Worker = { id: 'warp/quiet-fern', repo: 'warp', state: 'stopped', ships: [], requests: [], base: 'ccccccc3', tools, toolHistory: [tools], oldImage: false, oldSettings: false, oomKilled: false, links: [], hosts: [], refused: [] };

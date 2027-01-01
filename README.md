@@ -9,7 +9,7 @@ token. Every other credential stays on the host, and the host pushes only a chan
 
 | Part | Runs | Holds |
 | --- | --- | --- |
-| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the Ponytail, snippets and harness plugins, its own gateway token |
+| Worker, one per change | Container on the `harness` network, which has no route out | `/work` checkout, its repo's mirror, read-only at `/mirror`, which is its `origin`, omp with the snippets and harness plugins, its own gateway token |
 | `harness-proxy` | Container on `harness` and the default network | Proxy on 8888 that tunnels HTTPS to the hosts in `image/proxy/allow`, and to the hosts [allowed for the worker that asks](#a-workers-own-hosts) |
 | `harness-<repo>-<change>-port-<port>`, one per forwarded port | Container on `harness` and the default network | Publishes the worker's port on the Mac's 127.0.0.1 |
 | `harness-gateway` | Container on `harness` and the default network, running `omp auth-gateway` on 4000 | Model calls on a worker's behalf, checked against `~/.harness/gateway/clients.json`; the broker's token |
@@ -41,9 +41,9 @@ These are installed when a worker starts, so they stay current without an image 
 
 - omp and Bun, at the versions [`tools.json`](tools.json) names (`latest`, or a pinned version), installed once per
   version pair into the `harness-tools` volume, which workers mount read-only;
-- Ponytail and the snippets repo at the refs `tools.json` names (`latest` is the default branch), from mirrors under
-  `~/.harness/tools/`; each is registered as a local marketplace, and from snippets a worker installs
-  `dev-skills@snippets` and `dev-mainline@snippets`;
+- the snippets repo at the ref `tools.json` names (`latest` is the default branch), from a mirror under
+  `~/.harness/tools/`, registered as a local marketplace; from it a worker installs `dev-skills@snippets` and
+  `dev-mainline@snippets`;
 - [`harness-worker`](plugin/package.json), from the commit the host's harness checkout is on, so a worker's requests match the
   launcher that started or last refreshed it;
 - whatever the environment's `postCreateCommand` installs, such as the repo's dependencies. Three shared volumes keep a
@@ -51,7 +51,7 @@ These are installed when a worker starts, so they stay current without an image 
   `packageManager` names, and `harness-pnpm-cache` pnpm's metadata, which records a lockfile already checked against its
   supply-chain policies.
 
-`run.json` records the omp, Bun, Ponytail, snippets and harness versions each worker used, in order.
+`run.json` records the omp, Bun, snippets and harness versions each worker used, in order.
 
 `refresh` first fetches the repo's mirror, so `git fetch origin` in the worker then sees `main` as of the refresh. It
 builds the environment from `main` again and runs its `postCreateCommand`, then brings the worker to the versions
@@ -314,7 +314,7 @@ The folder's path names the worker each incident came from.
   and latest events of its omp session, its forwarded ports, its ships so far, the request in hand with the latest lines of its output, and `ship`, plus `refresh` when its image or omp settings are old;
 - on a card, the hosts only that worker may reach and those the proxy refused it ([A worker's own hosts](#a-workers-own-hosts));
 - under a card's **more**: refresh, ship to another branch, discard, allowing or removing a host, the `harness attach` command, each omp session's
-  transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, Ponytail, snippets
+  transcript, earlier requests with their answers, how long its container has run, and the omp, Bun, snippets
   and harness versions it runs;
 - how many lesson incidents wait to be assessed, on this machine and from each worker
   ([The shared folder](#the-shared-folder));
